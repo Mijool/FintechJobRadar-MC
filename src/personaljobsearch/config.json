@@ -1,0 +1,149 @@
+{
+  "default_location": "Chicago, IL",
+  "location_keywords": ["chicago", ", il", "illinois", "remote"],
+  "min_default_score": 25,
+  "tracks": {
+    "quant_trading_risk": {
+      "label": "1. Quantitative, Trading & Risk",
+      "roles": {
+        "quant_analyst": {
+          "label": "Quantitative Analyst / Junior Quant Researcher",
+          "keywords": ["quantitative analyst", "quant researcher", "quantitative researcher", "statistical modeling", "backtesting", "alpha", "systematic"]
+        },
+        "quant_risk": {
+          "label": "Quantitative Risk Analyst / Risk Developer",
+          "keywords": ["quantitative risk", "risk analyst", "risk developer", "market risk", "credit risk", "risk engine", "var", "stress testing"]
+        },
+        "trading_ops": {
+          "label": "Trading Operations / Trade Support Analyst",
+          "keywords": ["trading operations", "trade support", "execution systems", "desk developer", "desk support", "trading analyst", "market making"]
+        },
+        "financial_engineer": {
+          "label": "Financial Engineer / Derivatives Pricing Analyst",
+          "keywords": ["financial engineer", "derivatives", "options pricing", "pricing analyst", "pricing calculator", "volatility", "fixed income"]
+        }
+      }
+    },
+    "data_ml_optimization": {
+      "label": "2. Data, Machine Learning & Optimization",
+      "roles": {
+        "data_scientist": {
+          "label": "Data Scientist (Entry-Level / Associate)",
+          "keywords": ["data scientist", "predictive modeling", "experimentation", "statistical inference", "machine learning"]
+        },
+        "ml_engineer": {
+          "label": "Machine Learning / Applied AI Engineer",
+          "keywords": ["machine learning engineer", "ml engineer", "applied ai", "ai engineer", "model deployment", "pytorch", "scikit-learn"]
+        },
+        "data_engineer": {
+          "label": "Data Engineer / Analytics Engineer",
+          "keywords": ["data engineer", "analytics engineer", "etl", "data pipeline", "warehousing", "dbt", "spark"]
+        },
+        "operations_research": {
+          "label": "Operations Research / Optimization Scientist",
+          "keywords": ["operations research", "optimization", "linear programming", "simplex", "supply chain", "routing", "scheduling", "milp"]
+        },
+        "decision_scientist": {
+          "label": "Decision Scientist / Quant Marketing Analyst",
+          "keywords": ["decision scientist", "quantitative marketing", "a/b testing", "forecasting", "econometrics", "causal inference"]
+        }
+      }
+    },
+    "actuarial_insurance_consulting": {
+      "label": "3. Actuarial, Insurance & Consulting",
+      "roles": {
+        "actuarial_analyst": {
+          "label": "Actuarial Analyst",
+          "keywords": ["actuarial", "exam p", "exam fm", "soa", "cas", "reserving", "insurance pricing", "underwriting"]
+        },
+        "analytics_consultant": {
+          "label": "Technology / Analytics Consultant",
+          "keywords": ["analytics consultant", "technology consultant", "quantitative consultant", "modeling consultant", "advisory analyst"]
+        },
+        "cat_risk": {
+          "label": "Catastrophe Risk Modeler",
+          "keywords": ["catastrophe", "cat risk", "cat modeler", "natural disaster", "reinsurance", "air touchstone", "rms"]
+        }
+      }
+    },
+    "engineering_simulation_tech": {
+      "label": "4. Engineering, Simulation & Specialized Tech",
+      "roles": {
+        "simulation_engineer": {
+          "label": "Systems / Simulation Engineer",
+          "keywords": ["simulation engineer", "systems engineer", "mathematical modeling", "physics modeling", "monte carlo", "numerical methods"]
+        },
+        "controls_automation": {
+          "label": "Automation / Controls Engineer",
+          "keywords": ["automation engineer", "controls engineer", "test systems", "labview", "plc", "industrial automation", "embedded"]
+        },
+        "solutions_engineer": {
+          "label": "Solutions / Forward Deployed / Sales Engineer",
+          "keywords": ["solutions engineer", "forward deployed", "sales engineer", "technical solutions", "custom integrations"]
+        },
+        "appsec_crypto": {
+          "label": "Application Security / Cryptography Analyst",
+          "keywords": ["application security", "appsec", "cryptography", "protocol analysis", "vulnerability", "security tooling"]
+        }
+      }
+    }
+  },
+  "entry_points": {
+    "all_entry": {
+      "label": "All Early-Career (Exclude Senior)",
+      "boost_patterns": ["\\b2027\\b", "\\bnew grad\\b", "\\bentry[\\s-]level\\b", "\\bjunior\\b", "\\bassociate\\b", "\\banalyst\\b", "\\bcampus\\b", "\\b0[\\s-]*2 years\\b"],
+      "require_match": false,
+      "exclude_senior": true
+    },
+    "new_grad_2027": {
+      "label": "2027 New Grad / Campus",
+      "boost_patterns": ["\\b2027\\b", "\\bnew grad\\b", "\\bcampus\\b", "\\bgraduate\\b", "\\bentry[\\s-]level\\b"],
+      "require_match": true,
+      "exclude_senior": true
+    },
+    "internship": {
+      "label": "Internship / Co-op",
+      "boost_patterns": ["\\bintern\\b", "\\binternship\\b", "\\bco-op\\b", "\\bsummer 2027\\b"],
+      "require_match": true,
+      "exclude_senior": true
+    },
+    "junior_associate": {
+      "label": "Junior / Associate / Analyst",
+      "boost_patterns": ["\\bjunior\\b", "\\bassociate\\b", "\\banalyst\\b", "\\bentry[\\s-]level\\b", "\\b1[\\s-]*3 years\\b"],
+      "require_match": true,
+      "exclude_senior": true
+    },
+    "any_level": {
+      "label": "Any Experience Level",
+      "boost_patterns": [],
+      "require_match": false,
+      "exclude_senior": false
+    }
+  },
+  "core_skills": [
+    {"label": "Python", "pattern": "\\bpython\\b", "weight": 14},
+    {"label": "C# / .NET", "pattern": "(?<!\\w)c#(?!\\w)|\\b\\.net\\b|\\bdotnet\\b", "weight": 14},
+    {"label": "SQL", "pattern": "\\bsql\\b", "weight": 7},
+    {"label": "Math / Stats / Probability", "pattern": "\\bmathematics\\b|\\bapplied math\\b|\\bprobability\\b|\\bstatistics\\b|\\blinear algebra\\b|\\bstochastic\\b|\\bmonte carlo\\b", "weight": 10},
+    {"label": "Data / Numeric Stack", "pattern": "\\bnumpy\\b|\\bpandas\\b|\\bscipy\\b|\\br\\b|\\bmatlab\\b", "weight": 6}
+  ],
+  "senior_title_patterns": [
+    "\\bsenior\\b", "\\bsr\\.?\\b", "\\bstaff\\b", "\\bprincipal\\b",
+    "\\bdirector\\b", "\\bvp\\b", "\\bhead of\\b", "\\bmanager\\b", "\\blead\\b", "\\bphd\\b"
+  ],
+  "ats_companies": [
+    {"name": "Chicago Trading Company (CTC)", "provider": "greenhouse", "slug": "chicagotrading"},
+    {"name": "Chicago Trading Company (Campus)", "provider": "greenhouse", "slug": "chicagotradingcampus"},
+    {"name": "Eclipse Trading", "provider": "greenhouse", "slug": "eclipsetrading"},
+    {"name": "Belvedere Trading", "provider": "lever", "slug": "belvederetrading"}
+  ],
+  "adzuna_queries": [
+    "Quantitative Python",
+    "Quantitative C#",
+    "Risk Analyst Python",
+    "Operations Research Optimization",
+    "Trading Operations Python",
+    "Actuarial Analyst Python",
+    "Simulation Controls Engineer"
+  ]
+}

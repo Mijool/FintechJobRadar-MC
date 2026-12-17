@@ -1,0 +1,24 @@
+[project]
+name = "personaljobsearch"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "Mijool", email = "118408982+Mijool@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "beautifulsoup4>=4.15.0",
+    "fastapi>=0.168.2",
+    "httpx>=0.29.0",
+    "jinja2>=3.1.6",
+    "matcher>=0.2",
+    "python-dotenv>=1.2.4",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+personaljobsearch = "personaljobsearch:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Math + CS Job Radar</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Math + CS Job Radar</h1>
+    <p class="meta">
+      {{ matches | length }} matching jobs
+      {% if from_cache %}(cached — instant filter){% else %}(fresh fetch){% endif %}
+    </p>
+  </header>
+
+  <!-- Filter Controls: Dynamically populated from config.json -->
+  <form method="get" action="/" class="filters">
+    <label>
+      Track
+      <select name="track" onchange="this.form.submit()">
+        <option value="all" {% if selected.track == 'all' %}selected{% endif %}>All 4 Tracks</option>
+        {% for t_id, t_data in config.tracks.items() %}
+          <option value="{{ t_id }}" {% if selected.track == t_id %}selected{% endif %}>
+            {{ t_data.label }}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>
+      Prospective Job Title
+      <select name="role">
+        <option value="all" {% if selected.role == 'all' %}selected{% endif %}>All Titles in Track</option>
+        {% for t_id, t_data in config.tracks.items() %}
+          {% if selected.track == 'all' or selected.track == t_id %}
+            <optgroup label="{{ t_data.label }}">
+              {% for r_id, r_data in t_data.roles.items() %}
+                <option value="{{ r_id }}" {% if selected.role == r_id %}selected{% endif %}>
+                  {{ r_data.label }}
+                </option>
+              {% endfor %}
+            </optgroup>
+          {% endif %}
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>
+      Entry Point
+      <select name="entry_point">
+        {% for e_id, e_data in config.entry_points.items() %}
+          <option value="{{ e_id }}" {% if selected.entry_point == e_id %}selected{% endif %}>
+            {{ e_data.label }}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>
+      Location
+      <input type="text" name="location" value="{{ selected.location }}" placeholder="Chicago, IL" />
+    </label>
+
+    <label>
+      Min Score (0-100)
+      <input type="number" name="min_score" min="0" max="100" value="{{ selected.min_score }}" />
+    </label>
+
+    <label class="inline">
+      <input type="checkbox" name="remote" value="true" {% if selected.remote %}checked{% endif %} />
+      Include Remote
+    </label>
+
+    <div class="actions">
+      <button type="submit">Filter</button>
+      <button type="submit" name="refresh" value="true">Force Refresh Feeds</button>
+    </div>
+  </form>
+
+  <!-- Feed Status Summary -->
+  <details class="status">
+    <summary>Feed Status ({{ source_status[0] if source_status else "Ready" }})</summary>
+    <ul>
+      {% for msg in source_status %}
+        <li>{{ msg }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+
+  <!-- Vertical Results List: 1. Link -> 2. Job Title -> 3. Match Reasons -->
+  <main>
+    {% if not matches %}
+      <p class="empty">No postings matched the current filters. Try lowering Min Score or selecting "All Titles".</p>
+    {% else %}
+      <ol class="job-list">
+        {% for job in matches %}
+          <li class="job-item">
+            <a class="job-link" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">
+              {{ job.url }}
+            </a>
+            <h2 class="job-title">
+              {{ job.title }}
+              <span class="job-meta">— {{ job.company }} | {{ job.location }} | Score: {{ job.score }} [{{ job.source }}]</span>
+            </h2>
+            <ul class="reasons">
+              {% for reason in job.reasons %}
+                <li>{{ reason }}</li>
+              {% endfor %}
+            </ul>
+          </li>
+        {% endfor %}
+      </ol>
+    {% endif %}
+  </main>
+</body>
+</html>
