@@ -108,7 +108,16 @@ ipython_config.py
 #   https://python-poetry.org/docs/basic-usage/#commit-your-poetrylock-file-to-version-control
 # poetry.lock
 # poetry.toml
+.env
+.venv/
+.idea/
+*.pyc
+.DS_Store
 
+# Local job tracking database (statuses, journal notes, cached snapshots)
+job_radar.db
+job_radar.db-wal
+job_radar.db-shm
 # pdm
 #   Similar to Pipfile.lock, it is generally recommended to include pdm.lock in version control.
 #   pdm recommends including project-wide configuration in pdm.toml, but excluding .pdm-python.
@@ -150,7 +159,6 @@ activemq-data/
 *.sage.py
 
 # Environments
-.env
 .envrc
 .venv
 env/

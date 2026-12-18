@@ -127,15 +127,74 @@
     {"label": "Math / Stats / Probability", "pattern": "\\bmathematics\\b|\\bapplied math\\b|\\bprobability\\b|\\bstatistics\\b|\\blinear algebra\\b|\\bstochastic\\b|\\bmonte carlo\\b", "weight": 10},
     {"label": "Data / Numeric Stack", "pattern": "\\bnumpy\\b|\\bpandas\\b|\\bscipy\\b|\\br\\b|\\bmatlab\\b", "weight": 6}
   ],
+  "display_skills": [
+    {"label": "Python", "pattern": "\\bpython\\b"},
+    {"label": "C#", "pattern": "(?<!\\w)c#(?!\\w)"},
+    {"label": ".NET", "pattern": "(?<!\\w)\\.net\\b|\\bdotnet\\b"},
+    {"label": "ASP.NET", "pattern": "\\basp\\.net\\b"},
+    {"label": "C++", "pattern": "(?<!\\w)c\\+\\+(?!\\w)"},
+    {"label": "Java", "pattern": "\\bjava\\b"},
+    {"label": "SQL", "pattern": "\\bsql\\b"},
+    {"label": "T-SQL", "pattern": "\\bt-sql\\b"},
+    {"label": "SQL Server", "pattern": "\\bsql server\\b"},
+    {"label": "PostgreSQL", "pattern": "\\bpostgres(?:ql)?\\b"},
+    {"label": "NumPy", "pattern": "\\bnumpy\\b"},
+    {"label": "Pandas", "pattern": "\\bpandas\\b"},
+    {"label": "SciPy", "pattern": "\\bscipy\\b"},
+    {"label": "PyTorch", "pattern": "\\bpytorch\\b"},
+    {"label": "TensorFlow", "pattern": "\\btensorflow\\b"},
+    {"label": "scikit-learn", "pattern": "\\bscikit-learn\\b|\\bsklearn\\b"},
+    {"label": "R", "pattern": "(?<!\\w)R(?!\\w)"},
+    {"label": "MATLAB", "pattern": "\\bmatlab\\b"},
+    {"label": "Microsoft Excel", "pattern": "\\bexcel\\b"},
+    {"label": "VBA", "pattern": "\\bvba\\b"},
+    {"label": "Spark", "pattern": "\\b(?:py)?spark\\b"},
+    {"label": "dbt", "pattern": "\\bdbt\\b"},
+    {"label": "Gurobi", "pattern": "\\bgurobi\\b"},
+    {"label": "Linux", "pattern": "\\blinux\\b"},
+    {"label": "Git", "pattern": "\\bgit\\b"},
+    {"label": "Docker", "pattern": "\\bdocker\\b"},
+    {"label": "Kubernetes", "pattern": "\\bkubernetes\\b|\\bk8s\\b"},
+    {"label": "AWS", "pattern": "\\baws\\b"},
+    {"label": "Azure", "pattern": "\\bazure\\b"},
+    {"label": "JavaScript", "pattern": "\\bjavascript\\b"},
+    {"label": "TypeScript", "pattern": "\\btypescript\\b"},
+    {"label": "React", "pattern": "\\breact\\b"},
+    {"label": "Visual Studio", "pattern": "\\bvisual studio\\b"}
+  ],
   "senior_title_patterns": [
     "\\bsenior\\b", "\\bsr\\.?\\b", "\\bstaff\\b", "\\bprincipal\\b",
     "\\bdirector\\b", "\\bvp\\b", "\\bhead of\\b", "\\bmanager\\b", "\\blead\\b", "\\bphd\\b"
   ],
   "ats_companies": [
-    {"name": "Chicago Trading Company (CTC)", "provider": "greenhouse", "slug": "chicagotrading"},
-    {"name": "Chicago Trading Company (Campus)", "provider": "greenhouse", "slug": "chicagotradingcampus"},
-    {"name": "Eclipse Trading", "provider": "greenhouse", "slug": "eclipsetrading"},
-    {"name": "Belvedere Trading", "provider": "lever", "slug": "belvederetrading"}
+    {
+      "name": "Chicago Trading Company (CTC)",
+      "provider": "greenhouse",
+      "slug": "chicagotrading",
+      "description": "Chicago-based proprietary derivatives market-making and trading firm.",
+      "logo_url": ""
+    },
+    {
+      "name": "Chicago Trading Company (Campus)",
+      "provider": "greenhouse",
+      "slug": "chicagotradingcampus",
+      "description": "Campus & early-career recruiting board for Chicago Trading Company.",
+      "logo_url": ""
+    },
+    {
+      "name": "Eclipse Trading",
+      "provider": "greenhouse",
+      "slug": "eclipsetrading",
+      "description": "Proprietary equity derivatives trading and market-making firm.",
+      "logo_url": ""
+    },
+    {
+      "name": "Belvedere Trading",
+      "provider": "lever",
+      "slug": "belvederetrading",
+      "description": "Chicago proprietary trading firm specializing in equity index and commodity derivatives.",
+      "logo_url": ""
+    }
   ],
   "adzuna_queries": [
     "Quantitative Python",
