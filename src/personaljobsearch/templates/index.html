@@ -7,112 +7,733 @@
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <header>
-    <h1>Math + CS Job Radar</h1>
-    <p class="meta">
-      {{ matches | length }} matching jobs
-      {% if from_cache %}(cached — instant filter){% else %}(fresh fetch){% endif %}
-    </p>
+  <header class="topbar">
+    <div>
+      <h1>Fintech Job Radar</h1>
+        <p>Created by Miguel, check out my <a href="https://github.com/Mijool">GitHub</a>!</p>
+      <p class="meta">
+        {% if has_searched %}
+          Showing {{ matches | length }} matching jobs
+          {% if from_cache %}(using cached results — instant re-rank){% else %}(fresh search){% endif %}
+        {% else %}
+          Choose a career preset or set your filters below, then click Search Jobs
+        {% endif %}
+      </p>
+      <div class="tracker-bar">
+        <button type="button" class="tracker-btn" onclick="openSavedModal('saved')">
+          Saved Jobs (<span id="count-saved">{{ tracked_counts.saved }}</span>)
+        </button>
+        <button type="button" class="tracker-btn" onclick="openSavedModal('applied')">
+          Applied (<span id="count-applied">{{ tracked_counts.applied }}</span>)
+        </button>
+        <button type="button" class="tracker-btn" onclick="openSavedModal('all')">
+          All Saved &amp; Notes (<span id="count-total">{{ tracked_counts.total }}</span>)
+        </button>
+      </div>
+    </div>
+
+    <!-- Top-Right Search Console: Shows total jobs considered, boards queried, and filter counts -->
+    <details class="console-box">
+      <summary>{{ console_summary }}</summary>
+      <div class="console-body">
+        {% if not has_searched %}
+          <p class="console-note">No search run yet. Click <strong>Search Jobs</strong> to scan Indeed, Glassdoor, ZipRecruiter, Remotive, and Himalayas.</p>
+        {% else %}
+          <div class="console-group">
+            <div class="console-heading">Filtering Summary</div>
+            <ul>
+              {% for line in filter_lines %}<li>{{ line }}</li>{% endfor %}
+            </ul>
+          </div>
+          <div class="console-group">
+            <div class="console-heading">Job Boards Scanned</div>
+            <ul>
+              {% for line in feed_lines %}<li>{{ line }}</li>{% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+      </div>
+    </details>
   </header>
 
-  <!-- Filter Controls: Dynamically populated from config.json -->
-  <form method="get" action="/" class="filters">
-    <label>
-      Track
-      <select name="track" onchange="this.form.submit()">
-        <option value="all" {% if selected.track == 'all' %}selected{% endif %}>All 4 Tracks</option>
-        {% for t_id, t_data in config.tracks.items() %}
-          <option value="{{ t_id }}" {% if selected.track == t_id %}selected{% endif %}>
-            {{ t_data.label }}
-          </option>
-        {% endfor %}
-      </select>
+  <!-- 3-Umbrella Degree & Career Presets -->
+  <section class="umbrella-grid">
+    {% for u_id, u_data in config.preset_umbrellas.items() %}
+      <div class="umbrella-box">
+        <div class="umbrella-title">{{ u_data.label }}</div>
+        <div class="preset-row">
+          {% for p_id, p_data in u_data.presets.items() %}
+            {% if form.preset == p_id %}
+              <button type="button" class="preset-btn active" data-preset="{{ p_id }}" onclick="applyPreset('{{ p_id }}')">{{ p_data.label }}</button>
+            {% else %}
+              <button type="button" class="preset-btn" data-preset="{{ p_id }}" onclick="applyPreset('{{ p_id }}')">{{ p_data.label }}</button>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+  </section>
+
+  <!-- Dynamic Editable Filter Form -->
+  <form method="get" action="/" class="filters" id="search-form">
+    <input type="hidden" name="search" value="1" />
+    <input type="hidden" name="preset" id="input-preset" value="{{ form.preset }}" />
+
+    <label class="span-2">
+      Skills to Look For
+      <input type="text" name="skills" id="input-skills" value="{{ form.skills }}" placeholder="Python, C#, .NET, SQL, Statistics" />
+      <span class="field-hint">Top ranking priority. Jobs must mention at least 1 skill here.</span>
     </label>
 
     <label>
-      Prospective Job Title
-      <select name="role">
-        <option value="all" {% if selected.role == 'all' %}selected{% endif %}>All Titles in Track</option>
-        {% for t_id, t_data in config.tracks.items() %}
-          {% if selected.track == 'all' or selected.track == t_id %}
-            <optgroup label="{{ t_data.label }}">
-              {% for r_id, r_data in t_data.roles.items() %}
-                <option value="{{ r_id }}" {% if selected.role == r_id %}selected{% endif %}>
-                  {{ r_data.label }}
-                </option>
-              {% endfor %}
-            </optgroup>
+      Main Search Keyword (Optional)
+      <input type="text" name="search_seed" id="input-seed" value="{{ form.search_seed }}" placeholder="e.g. quantitative developer" />
+      <span class="field-hint">Sent to job boards to gather candidates.</span>
+    </label>
+
+    <label>
+      Minimum Pay Goal (Optional)
+      <input type="text" name="pay_floor" id="input-pay" value="{{ form.pay_floor }}" placeholder="e.g. 75k or 25/hr" />
+      <span class="field-hint">Higher-paying roles above this rank higher.</span>
+    </label>
+
+    <label>
+      Experience Level
+      <select name="experience_level" id="input-exp">
+        {% for val, label in [
+          ('intern', 'Internship / Co-op Only (0 yrs)'),
+          ('0', 'Entry Level / New Grad (0 yrs max)'),
+          ('2', 'Early Career (0–2 yrs max)'),
+          ('4', 'Mid-Entry (0–4 yrs max)'),
+          ('any', 'Any Experience Level')
+        ] %}
+          {% if form.experience_level == val %}
+            <option value="{{ val }}" selected>{{ label }}</option>
+          {% else %}
+            <option value="{{ val }}">{{ label }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+      <span class="field-hint">Strictly hides roles asking for more experience.</span>
+    </label>
+
+    <label>
+      Start Year / Timing
+      <select name="target_year" id="input-year">
+        {% for val, label in [
+          ('2027', '2027 Start / Internship (Prioritized)'),
+          ('2028', '2028 Start / Internship'),
+          ('immediate', 'Immediate / Current Openings'),
+          ('any', 'Any Start Date')
+        ] %}
+          {% if form.target_year == val %}
+            <option value="{{ val }}" selected>{{ label }}</option>
+          {% else %}
+            <option value="{{ val }}">{{ label }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+      <span class="field-hint">Ranks matching start years above later cohorts.</span>
+    </label>
+
+    <label>
+      City or State
+      <input type="text" name="location" id="input-location" value="{{ form.location }}" placeholder="Chicago, IL or Illinois (blank = US)" />
+      <span class="field-hint">Enter a city ("Chicago, IL") or full state ("Illinois" / "IL").</span>
+    </label>
+
+    <label>
+      Posted Within
+      <select name="max_age_days" id="input-age">
+        {% for val, label in [
+          (7, 'Last 7 Days'),
+          (14, 'Last 14 Days'),
+          (30, 'Last 30 Days (Default)'),
+          (90, 'Last 90 Days'),
+          (180, 'Last 6 Months'),
+          (365, 'Last 1 Year (Max)')
+        ] %}
+          {% if form.max_age_days == val %}
+            <option value="{{ val }}" selected>{{ label }}</option>
+          {% else %}
+            <option value="{{ val }}">{{ label }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+      <span class="field-hint">Listings with no date stay shown as "Date N/A".</span>
+    </label>
+
+    <label>
+      Application Status
+      <select name="status_filter">
+        {% for val, label in [('all', 'All Jobs'), ('new', 'Not Reviewed Yet'), ('saved', 'Saved'), ('applied', 'Applied')] %}
+          {% if form.status_filter == val %}
+            <option value="{{ val }}" selected>{{ label }}</option>
+          {% else %}
+            <option value="{{ val }}">{{ label }}</option>
           {% endif %}
         {% endfor %}
       </select>
     </label>
 
     <label>
-      Entry Point
-      <select name="entry_point">
-        {% for e_id, e_data in config.entry_points.items() %}
-          <option value="{{ e_id }}" {% if selected.entry_point == e_id %}selected{% endif %}>
-            {{ e_data.label }}
-          </option>
+      Minimum Match Score (0–100)
+      <input type="number" name="min_score" min="0" max="100" value="{{ form.min_score }}" />
+    </label>
+
+    <label class="span-2">
+      Hide Jobs With These Title Words
+      <input type="text" name="exclude" id="input-exclude" value="{{ form.exclude }}" placeholder="Senior, Director, Principal, PhD" />
+      <span class="field-hint">Comma-separated words to automatically exclude.</span>
+    </label>
+
+    <!-- Description-Driven Work Style -->
+    <fieldset class="archetype-group span-all">
+      <legend>Day-to-Day Work Style (Matches job descriptions, not just job titles)</legend>
+      <div class="check-row">
+        {% for a_key, a_data in config.role_archetypes.items() %}
+          <label class="inline">
+            {% if a_key in form.archetypes %}
+              <input type="checkbox" name="archetypes" value="{{ a_key }}" class="archetype-cb" checked />
+            {% else %}
+              <input type="checkbox" name="archetypes" value="{{ a_key }}" class="archetype-cb" />
+            {% endif %}
+            {{ a_data.label }}
+          </label>
         {% endfor %}
-      </select>
-    </label>
+      </div>
+    </fieldset>
 
-    <label>
-      Location
-      <input type="text" name="location" value="{{ selected.location }}" placeholder="Chicago, IL" />
-    </label>
+    <div class="toggles span-all">
+      <label class="inline">
+        {% if form.remote %}
+          <input type="checkbox" name="remote" value="true" checked />
+        {% else %}
+          <input type="checkbox" name="remote" value="true" />
+        {% endif %}
+        Include Remote Jobs (adds Remotive &amp; Himalayas remote boards)
+      </label>
+      <label class="inline">
+        {% if form.hide_expired %}
+          <input type="checkbox" name="hide_expired" value="true" checked />
+        {% else %}
+          <input type="checkbox" name="hide_expired" value="true" />
+        {% endif %}
+        Hide Expired Jobs
+      </label>
+    </div>
 
-    <label>
-      Min Score (0-100)
-      <input type="number" name="min_score" min="0" max="100" value="{{ selected.min_score }}" />
-    </label>
-
-    <label class="inline">
-      <input type="checkbox" name="remote" value="true" {% if selected.remote %}checked{% endif %} />
-      Include Remote
-    </label>
-
-    <div class="actions">
-      <button type="submit">Filter</button>
-      <button type="submit" name="refresh" value="true">Force Refresh Feeds</button>
+    <div class="actions span-all">
+      <button type="submit" class="btn-primary" id="search-btn">Search Jobs</button>
+      {% if has_searched %}
+        <button type="submit" name="refresh" value="true">Fetch Fresh Results</button>
+      {% endif %}
+      <button type="button" onclick="clearFilters()">Reset Filters</button>
+      <span class="meta">Ranked by: Skills &gt; Pay &gt; Start Year &gt; Experience &gt; Work Style</span>
     </div>
   </form>
 
-  <!-- Feed Status Summary -->
-  <details class="status">
-    <summary>Feed Status ({{ source_status[0] if source_status else "Ready" }})</summary>
-    <ul>
-      {% for msg in source_status %}
-        <li>{{ msg }}</li>
-      {% endfor %}
-    </ul>
-  </details>
-
-  <!-- Vertical Results List: 1. Link -> 2. Job Title -> 3. Match Reasons -->
+  <!-- Main Results Area -->
   <main>
-    {% if not matches %}
-      <p class="empty">No postings matched the current filters. Try lowering Min Score or selecting "All Titles".</p>
+    {% if not has_searched %}
+      <section class="welcome-box">
+        <h2>Ready to Search</h2>
+        <p>Click a preset under <strong>Comp Sci</strong>, <strong>Mathematics</strong>, or <strong>Financial Technology</strong> (or enter your own skills and city/state), then click <strong>Search Jobs</strong>.</p>
+        <p class="meta">Scans Indeed, Glassdoor, ZipRecruiter, Remotive, and Himalayas across all employers. After your first search, tweaking filters re-ranks cached results immediately.</p>
+      </section>
     {% else %}
-      <ol class="job-list">
-        {% for job in matches %}
-          <li class="job-item">
-            <a class="job-link" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">
-              {{ job.url }}
-            </a>
-            <h2 class="job-title">
-              {{ job.title }}
-              <span class="job-meta">— {{ job.company }} | {{ job.location }} | Score: {{ job.score }} [{{ job.source }}]</span>
-            </h2>
-            <ul class="reasons">
-              {% for reason in job.reasons %}
-                <li>{{ reason }}</li>
-              {% endfor %}
-            </ul>
-          </li>
-        {% endfor %}
-      </ol>
+      <h2 class="section-heading">1. Ranked Job Matches ({{ matches | length }})</h2>
+
+      {% if not matches %}
+        <p class="empty">No postings met all criteria. Open the top-right <strong>Console</strong> to see how many jobs were considered and which filter removed them.</p>
+      {% else %}
+        <ol class="job-list">
+          {% for job in matches %}
+            <li class="job-box {% if job.is_expired %}is-expired{% endif %}" data-job-id="{{ job.job_id }}">
+              {% if job.is_expired %}
+                <div class="expired-strip">This job is expired</div>
+              {% endif %}
+
+              <!-- Wireframe Header: [ Title ] | [ Pay & Experience ] | [ Why Matched? ] -->
+              <div class="box-header">
+                <div class="cell-title">
+                  <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">{{ job.title }}</a>
+                </div>
+                <div class="cell-comp">
+                  {% if job.salary_text %}<span class="pay">{{ job.salary_text }}</span>{% else %}<span class="muted">Pay N/A</span>{% endif %}
+                  <span class="sep">|</span>
+                  <span>{{ job.yoe_label or "Exp N/A" }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="cell-why"
+                  title="See score breakdown ({{ job.score }}/100)"
+                  onclick="openWhyModal('{{ job.job_id }}')"
+                >Why Matched?</button>
+              </div>
+
+              <!-- Wireframe Body -->
+              <div class="box-body">
+                <div class="line-company">
+                  <strong>{{ job.company }}</strong> - {{ job.location }}
+                  <span class="meta">({{ job.source }} &middot; {{ job.posted_age_text }} &middot; Match Score: {{ job.score }}/100)</span>
+                </div>
+
+                <div class="line-edu">{{ job.education_summary }}</div>
+
+                <div class="line-indent">
+                  <span class="label">Key Responsibilities:</span> {{ job.key_descriptors }}
+                </div>
+
+                {% if job.skills %}
+                  <div class="line-indent">
+                    <span class="label">Matched &amp; Detected Skills:</span> {{ job.skills | join(", ") }}
+                  </div>
+                {% endif %}
+
+                <div class="box-tools">
+                  <a class="apply-link" href="{{ job.apply_url }}" target="_blank" rel="noopener noreferrer">Direct Application &#8599;</a>
+
+                  <select class="status-select status-{{ job.status }}" onchange="updateJobStatus('{{ job.job_id }}', this.value)">
+                    {% for sval, slabel in [('none', 'New'), ('saved', 'Saved'), ('applied', 'Applied')] %}
+                      {% if job.status == sval %}
+                        <option value="{{ sval }}" selected>{{ slabel }}</option>
+                      {% else %}
+                        <option value="{{ sval }}">{{ slabel }}</option>
+                      {% endif %}
+                    {% endfor %}
+                  </select>
+
+                  <button
+                    type="button"
+                    class="mini-btn {% if job.journal_note %}has-note{% endif %}"
+                    onclick="openJournalModal('{{ job.job_id }}')"
+                  >Notes{% if job.journal_note %} *{% endif %}</button>
+
+                  <span class="ts-status">{{ job.status_age_text or "" }}</span>
+                </div>
+
+                <details class="desc-toggle">
+                  <summary>Read Full Job Description</summary>
+                  <div class="desc-body">{{ job.description }}</div>
+                </details>
+              </div>
+            </li>
+          {% endfor %}
+        </ol>
+      {% endif %}
     {% endif %}
+
+    <!-- STAGE 2: Dual Custom Google Searches -->
+    <section class="xray-section">
+      <h2 class="section-heading">2. Expand Search on Google ({{ xray.age_window_label }})</h2>
+
+      <div class="xray-grid">
+        <div class="xray-box">
+          <div class="xray-top">
+            <strong>Employer Application Portals Only (May Return Broken Links, Check All Links)</strong>
+            <a class="apply-link" href="{{ xray.ats_url }}" target="_blank" rel="noopener noreferrer">Search on Google &#8599;</a>
+          </div>
+          <p class="meta">Searches directly inside Workday, iCIMS, Greenhouse, Lever, Ashby, SmartRecruiters, and Taleo across all companies.</p>
+          <code class="query-code">{{ xray.ats_query }}</code>
+        </div>
+
+        <div class="xray-box">
+          <div class="xray-top">
+            <strong>Search the Entire Web (Works Better, May Return Broken Links)</strong>
+            <a class="apply-link" href="{{ xray.open_url }}" target="_blank" rel="noopener noreferrer">Search on Google &#8599;</a>
+          </div>
+          <p class="meta">Searches everywhere—custom company career pages, university job boards, and niche sites.</p>
+          <code class="query-code">{{ xray.open_query }}</code>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <!-- Modal: Why Matched -->
+  <dialog id="why-dialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-top">
+        <strong id="why-title">Why This Job Matched</strong>
+        <button type="button" onclick="closeDialog('why-dialog')">[x]</button>
+      </div>
+      <p id="why-sub" class="meta"></p>
+      <ul id="why-reasons" class="why-list"></ul>
+      <div class="modal-actions">
+        <a id="why-apply-link" class="apply-link" href="#" target="_blank" rel="noopener noreferrer">Direct Application &#8599;</a>
+        <button type="button" onclick="closeDialog('why-dialog')">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Notes / Journal -->
+  <dialog id="journal-dialog" class="modal">
+    <div class="modal-box">
+      <div class="modal-top">
+        <strong id="journal-title">Personal Notes</strong>
+        <button type="button" onclick="closeDialog('journal-dialog')">[x]</button>
+      </div>
+      <p id="journal-company" class="meta"></p>
+      <textarea id="journal-textarea" rows="6" placeholder="Add notes on referrals, interview prep, salary details, or follow-up dates..."></textarea>
+      <div class="modal-actions">
+        <span id="journal-feedback" class="meta"></span>
+        <button type="button" onclick="closeDialog('journal-dialog')">Close</button>
+        <button type="button" class="btn-primary" onclick="saveJournalNote()">Save Note</button>
+      </div>
+    </div>
+  </dialog>
+  <!-- Modal: Locally Stored Saved Jobs & Notes -->
+  <dialog id="saved-dialog" class="modal modal-wide">
+    <div class="modal-box">
+      <div class="modal-top">
+        <strong>Saved Jobs &amp; Notes</strong>
+        <button type="button" onclick="closeDialog('saved-dialog')">[x]</button>
+      </div>
+      <p class="meta">Stored locally in <code>job_radar.db</code>. Changes sync immediately with the main list.</p>
+
+      <div class="saved-tabs" role="tablist">
+        <button type="button" class="saved-tab" data-tab="saved" onclick="setSavedTab('saved')">Saved</button>
+        <button type="button" class="saved-tab" data-tab="applied" onclick="setSavedTab('applied')">Applied</button>
+        <button type="button" class="saved-tab" data-tab="all" onclick="setSavedTab('all')">All Tracked</button>
+      </div>
+
+      <div id="saved-list" class="saved-list"></div>
+
+      <div class="modal-actions">
+        <span id="saved-summary" class="meta"></span>
+        <button type="button" onclick="closeDialog('saved-dialog')">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script id="presets-data" type="application/json">{{ presets_json | safe }}</script>
+  <script id="job-client-data" type="application/json">{{ client_data_json | safe }}</script>
+
+  <script>
+    const PRESETS = JSON.parse(document.getElementById("presets-data").textContent || "{}");
+    const JOB_DATA = JSON.parse(document.getElementById("job-client-data").textContent || "{}");
+    let activeJournalJobId = null;
+    let cachedTrackedItems = [];
+    let activeSavedTab = "saved";
+
+    function applyPreset(presetId) {
+      const p = PRESETS[presetId];
+      if (!p) return;
+      document.getElementById("input-preset").value = presetId;
+      document.getElementById("input-skills").value = p.skills || "";
+      document.getElementById("input-seed").value = p.search_seed || "";
+      document.getElementById("input-exclude").value = p.exclude_terms || "";
+
+      const wanted = new Set(p.archetypes || []);
+      for (const cb of document.querySelectorAll(".archetype-cb")) {
+        cb.checked = wanted.has(cb.value);
+      }
+      for (const btn of document.querySelectorAll(".preset-btn")) {
+        btn.classList.toggle("active", btn.dataset.preset === presetId);
+      }
+    }
+
+    function clearFilters() {
+      document.getElementById("input-preset").value = "";
+      document.getElementById("input-skills").value = "";
+      document.getElementById("input-seed").value = "";
+      document.getElementById("input-pay").value = "";
+      document.getElementById("input-exclude").value = "";
+      for (const cb of document.querySelectorAll(".archetype-cb")) cb.checked = false;
+      for (const btn of document.querySelectorAll(".preset-btn")) btn.classList.remove("active");
+    }
+
+    document.getElementById("search-form").addEventListener("submit", () => {
+      const btn = document.getElementById("search-btn");
+      if (btn) btn.textContent = "Searching...";
+    });
+
+    function closeDialog(id) { document.getElementById(id).close(); }
+    for (const d of document.querySelectorAll("dialog.modal")) {
+      d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    }
+
+    function updateHeaderCounts(counts) {
+      if (!counts) return;
+      const elSaved = document.getElementById("count-saved");
+      const elApplied = document.getElementById("count-applied");
+      const elTotal = document.getElementById("count-total");
+      if (elSaved) elSaved.textContent = counts.saved ?? 0;
+      if (elApplied) elApplied.textContent = counts.applied ?? 0;
+      if (elTotal) elTotal.textContent = counts.total ?? 0;
+    }
+
+    function syncMainCardStatus(jobId, status, statusAgeText) {
+      const box = document.querySelector(`.job-box[data-job-id="${jobId}"]`);
+      if (!box) return;
+      const sel = box.querySelector(".status-select");
+      if (sel) {
+        sel.value = status;
+        sel.className = `status-select status-${status}`;
+      }
+      const ts = box.querySelector(".ts-status");
+      if (ts) ts.textContent = statusAgeText || "";
+    }
+
+    function syncMainCardNote(jobId, noteText, hasNote) {
+      if (JOB_DATA[jobId]) JOB_DATA[jobId].journal_note = noteText;
+      const box = document.querySelector(`.job-box[data-job-id="${jobId}"]`);
+      if (!box) return;
+      const btn = box.querySelector(".mini-btn");
+      if (btn) {
+        btn.classList.toggle("has-note", hasNote);
+        btn.textContent = hasNote ? "Notes *" : "Notes";
+      }
+    }
+
+    async function updateJobStatus(jobId, newStatus) {
+      const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!resp.ok) {
+        alert("Failed to save status.");
+        return null;
+      }
+      const data = await resp.json();
+      syncMainCardStatus(jobId, data.status, data.status_age_text);
+      updateHeaderCounts(data.counts);
+      return data;
+    }
+
+    function openWhyModal(jobId) {
+      const info = JOB_DATA[jobId];
+      if (!info) return;
+      document.getElementById("why-title").textContent = info.title;
+      document.getElementById("why-sub").textContent = `${info.company} | Total Match Score: ${info.score}/100`;
+      const ul = document.getElementById("why-reasons");
+      ul.innerHTML = "";
+      for (const r of info.reasons || []) {
+        const li = document.createElement("li");
+        li.textContent = r;
+        ul.appendChild(li);
+      }
+      document.getElementById("why-apply-link").href = info.apply_url || info.url;
+      document.getElementById("why-dialog").showModal();
+    }
+
+    function openJournalModal(jobId) {
+      const info = JOB_DATA[jobId];
+      if (!info) return;
+      activeJournalJobId = jobId;
+      document.getElementById("journal-title").textContent = info.title;
+      document.getElementById("journal-company").textContent = info.company;
+      document.getElementById("journal-textarea").value = info.journal_note || "";
+      document.getElementById("journal-feedback").textContent = "";
+      document.getElementById("journal-dialog").showModal();
+    }
+
+    async function saveJournalNote() {
+      if (!activeJournalJobId) return;
+      const note = document.getElementById("journal-textarea").value;
+      const fb = document.getElementById("journal-feedback");
+      fb.textContent = "Saving...";
+      const resp = await fetch(`/api/jobs/${encodeURIComponent(activeJournalJobId)}/journal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ journal_note: note }),
+      });
+      if (!resp.ok) { fb.textContent = "Error saving note."; return; }
+      const data = await resp.json();
+      syncMainCardNote(activeJournalJobId, data.journal_note, data.has_note);
+      updateHeaderCounts(data.counts);
+      fb.textContent = "Saved.";
+      setTimeout(() => closeDialog("journal-dialog"), 200);
+    }
+
+    /* ---------------- Saved Jobs & Notes Modal ---------------- */
+
+    function safeExternalHref(url) {
+      return /^https?:\/\//i.test(url || "") ? url : "#";
+    }
+
+    async function openSavedModal(initialTab = "saved") {
+      activeSavedTab = initialTab;
+      const dlg = document.getElementById("saved-dialog");
+      const list = document.getElementById("saved-list");
+      list.textContent = "Loading saved jobs...";
+      dlg.showModal();
+
+      try {
+        const resp = await fetch("/api/tracked");
+        if (!resp.ok) throw new Error("Failed to load tracked jobs");
+        const data = await resp.json();
+        cachedTrackedItems = data.items || [];
+        updateHeaderCounts(data.counts);
+        setSavedTab(activeSavedTab);
+      } catch (err) {
+        console.error(err);
+        list.textContent = "Could not load locally stored jobs. Check that the local server is running.";
+      }
+    }
+
+    function setSavedTab(tab) {
+      activeSavedTab = tab;
+      for (const btn of document.querySelectorAll(".saved-tab")) {
+        btn.classList.toggle("active", btn.dataset.tab === tab);
+      }
+      renderSavedList();
+    }
+
+    function renderSavedList() {
+      const container = document.getElementById("saved-list");
+      const summary = document.getElementById("saved-summary");
+      container.innerHTML = "";
+
+      const filtered = cachedTrackedItems.filter((item) => {
+        if (activeSavedTab === "saved") return item.status === "saved";
+        if (activeSavedTab === "applied") return item.status === "applied";
+        return item.status === "saved" || item.status === "applied" || (item.journal_note || "").trim() !== "";
+      });
+
+      summary.textContent = `Showing ${filtered.length} ${activeSavedTab === "all" ? "tracked" : activeSavedTab} job(s)`;
+
+      if (filtered.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "meta saved-empty";
+        empty.textContent =
+          activeSavedTab === "saved"
+            ? "No saved jobs yet. Set any listing's status to 'Saved' to keep it here."
+            : activeSavedTab === "applied"
+            ? "No applied jobs recorded yet."
+            : "No saved jobs or notes stored locally yet.";
+        container.appendChild(empty);
+        return;
+      }
+
+      for (const item of filtered) {
+        const card = document.createElement("div");
+        card.className = "saved-item" + (item.is_expired ? " is-expired" : "");
+
+        // Row 1: Title link, Expired badge, Status dropdown
+        const topRow = document.createElement("div");
+        topRow.className = "saved-item-top";
+
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "saved-item-title";
+
+        const link = document.createElement("a");
+        link.href = safeExternalHref(item.url);
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = item.title;
+        titleWrap.appendChild(link);
+
+        if (item.is_expired) {
+          const exp = document.createElement("span");
+          exp.className = "expired-pill";
+          exp.textContent = "Expired";
+          titleWrap.appendChild(exp);
+        }
+
+        const sel = document.createElement("select");
+        sel.className = `status-select status-${item.status}`;
+        for (const [val, lbl] of [["saved", "Saved"], ["applied", "Applied"], ["none", "Unset (Remove)"]]) {
+          const opt = document.createElement("option");
+          opt.value = val;
+          opt.textContent = lbl;
+          if (item.status === val) opt.selected = true;
+          sel.appendChild(opt);
+        }
+
+        const ageSpan = document.createElement("span");
+        ageSpan.className = "meta";
+        ageSpan.textContent = item.status_age_text || "";
+
+        sel.addEventListener("change", async () => {
+          const updated = await updateJobStatus(item.job_id, sel.value);
+          if (!updated) {
+            sel.value = item.status;
+            return;
+          }
+          item.status = updated.status;
+          item.status_age_text = updated.status_age_text;
+          sel.className = `status-select status-${updated.status}`;
+          ageSpan.textContent = updated.status_age_text || "";
+        });
+
+        topRow.appendChild(titleWrap);
+        topRow.appendChild(sel);
+        card.appendChild(topRow);
+
+        // Row 2: Company, Location, Pay, Direct Application link
+        const metaRow = document.createElement("div");
+        metaRow.className = "saved-item-meta";
+        const bits = [`${item.company} — ${item.location}`];
+        if (item.salary_text) bits.push(item.salary_text);
+        if (item.source) bits.push(item.source);
+        bits.push(item.posted_age_text);
+
+        const metaText = document.createElement("span");
+        metaText.textContent = bits.join(" · ");
+        metaRow.appendChild(metaText);
+
+        if (item.apply_url) {
+          const applyLink = document.createElement("a");
+          applyLink.className = "apply-link";
+          applyLink.href = safeExternalHref(item.apply_url);
+          applyLink.target = "_blank";
+          applyLink.rel = "noopener noreferrer";
+          applyLink.textContent = "Direct Application \u2197";
+          metaRow.appendChild(applyLink);
+        }
+        metaRow.appendChild(ageSpan);
+        card.appendChild(metaRow);
+
+        // Row 3: Accompanying Notes Editor
+        const noteWrap = document.createElement("div");
+        noteWrap.className = "saved-note-wrap";
+
+        const ta = document.createElement("textarea");
+        ta.className = "saved-note-input";
+        ta.rows = 3;
+        ta.placeholder = "Add notes for this job (referrals, interview prep, salary details, dates)...";
+        ta.value = item.journal_note || "";
+
+        const noteActions = document.createElement("div");
+        noteActions.className = "saved-note-actions";
+
+        const noteFb = document.createElement("span");
+        noteFb.className = "meta";
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "mini-btn";
+        saveBtn.textContent = "Save Note";
+        saveBtn.addEventListener("click", async () => {
+          noteFb.textContent = "Saving...";
+          const resp = await fetch(`/api/jobs/${encodeURIComponent(item.job_id)}/journal`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ journal_note: ta.value }),
+          });
+          if (!resp.ok) {
+            noteFb.textContent = "Error saving.";
+            return;
+          }
+          const data = await resp.json();
+          item.journal_note = data.journal_note;
+          syncMainCardNote(item.job_id, data.journal_note, data.has_note);
+          updateHeaderCounts(data.counts);
+          noteFb.textContent = "Saved.";
+          setTimeout(() => { noteFb.textContent = ""; }, 1800);
+        });
+
+        noteActions.appendChild(noteFb);
+        noteActions.appendChild(saveBtn);
+        noteWrap.appendChild(ta);
+        noteWrap.appendChild(noteActions);
+        card.appendChild(noteWrap);
+
+        container.appendChild(card);
+      }
+    }
+  </script>
 </body>
 </html>
