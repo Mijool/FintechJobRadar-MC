@@ -1,15 +1,6 @@
 """
-matcher.py - Scores, filters, and heuristically enriches each RawJob into a card-ready MatchedJob.
-
-Heuristic extractors (used only as fallbacks when the upstream API omits structured data):
-- infer_yoe_label():            Extracts `0+ YOE`, `0-2 YOE`, etc.
-- infer_salary_text():          Extracts `$63k-$88k/yr` or `$21-$25/hr` from prose
-- infer_work_mode():            Detects `Remote`, `Hybrid`, or `Onsite`
-- infer_commitment():           Detects `Full Time`, `Internship`, `Co-op`, or `Multiple Commitments Available`
-- infer_company_description():  Extracts a concise 1-sentence company overview from opening prose
-- infer_qualifications_summary(): Pulls highest-signal sentences covering degree, YOE, stack, GPA, sponsorship, travel
-- extract_display_skills():     Matches against the editable `display_skills` list in config.json
-- format_relative_age():        Formats epoch timestamps into `1mo ago`, `3d ago`, or `1mo` durations
+matcher.py - Strict hard gates, city/state location matching, 100-point ranking,
+and FilterStats telemetry for the top-right Search Console.
 """
 
 from __future__ import annotations
@@ -19,51 +10,76 @@ import re
 import time
 from typing import Any
 
-from .sources import RawJob, format_salary_bounds
+from .sources import (
+    ParsedLocation,
+    RawJob,
+    SearchCriteria,
+    US_STATE_ABBR_TO_NAME,
+    format_salary_bounds,
+)
 from .storage import JobStateRecord
 
 
 @dataclass(slots=True)
+class FilterStats:
+    """Tracks how many postings were considered and why non-matches were dropped."""
+    considered: int = 0
+    shown: int = 0
+    dropped_status_or_expired: int = 0
+    dropped_age: int = 0
+    dropped_location: int = 0
+    dropped_excluded_title: int = 0
+    dropped_no_skills: int = 0
+    dropped_yoe: int = 0
+    dropped_min_score: int = 0
+
+    def breakdown_lines(self) -> list[str]:
+        """Return clean human-readable console lines omitting zero-count gates."""
+        lines = [f"Considered {self.considered} total postings -> {self.shown} matched all criteria"]
+        reasons = [
+            (self.dropped_no_skills, "missing requested skills"),
+            (self.dropped_yoe, "exceeded max experience / YOE"),
+            (self.dropped_location, "outside selected city/state"),
+            (self.dropped_excluded_title, "matched excluded title words"),
+            (self.dropped_age, "older than selected date window"),
+            (self.dropped_min_score, "below minimum match score"),
+            (self.dropped_status_or_expired, "filtered by status / hide expired"),
+        ]
+        for count, label in reasons:
+            if count > 0:
+                lines.append(f"Filtered out {count}: {label}")
+        return lines
+
+
+@dataclass(slots=True)
 class MatchedJob:
-    """Fully enriched job card object passed directly to Jinja2."""
     job_id: str
     url: str
     apply_url: str
     title: str
     company: str
-    company_initials: str
     location: str
     source: str
     score: int
     reasons: list[str]
     description: str
-    posted_at: float | None = None
-    posted_age_text: str = "Posted date N/A"
-    salary_text: str | None = None
-    work_mode: str | None = None
-    commitment: str | None = None
-    company_description: str | None = None
-    logo_url: str | None = None
-    yoe_label: str | None = None
-    qualifications_summary: str = ""
-    skills: list[str] = None  # type: ignore[assignment]
+    posted_age_text: str
+    salary_text: str | None
+    yoe_label: str | None
+    education_summary: str
+    key_descriptors: str
+    skills: list[str]
     is_expired: bool = False
     status: str = "none"
-    status_updated_at: float | None = None
     status_age_text: str | None = None
     journal_note: str = ""
 
 
 # ---------------------------------------------------------------------------
-# Relative Time Formatters
+# Relative Age & Text Utilities
 # ---------------------------------------------------------------------------
 
 def format_relative_age(ts: float | None, *, with_ago: bool = True) -> str | None:
-    """
-    Convert a UTC Unix timestamp into compact relative text:
-    - with_ago=True  -> '3d ago', '2w ago', '1mo ago'
-    - with_ago=False -> '3d', '2w', '1mo' (used for 'In Saved 1mo' / 'In Applied 3d')
-    """
     if ts is None:
         return None
     delta = max(0, int(time.time() - ts))
@@ -82,12 +98,72 @@ def format_relative_age(ts: float | None, *, with_ago: bool = True) -> str | Non
     return f"{val} ago" if with_ago else val
 
 
+def _split_sentences(text: str) -> list[str]:
+    chunks = re.split(r"(?<=[.!?])\s+|\n+", text)
+    return [" ".join(c.split()) for c in chunks if len(" ".join(c.split())) >= 22]
+
+
+def _compile_skill_regex(term: str) -> re.Pattern[str]:
+    escaped = re.escape(term.strip())
+    flags = 0 if term.strip() == "R" else re.IGNORECASE
+    return re.compile(rf"(?<!\w){escaped}(?!\w)", flags)
+
+
 # ---------------------------------------------------------------------------
-# Heuristic Metadata Extractors
+# City & Entire-State Location Matching
+# ---------------------------------------------------------------------------
+
+_ANY_STATE_ABBR_RE = re.compile(r"(?:,\s*|\b)(" + "|".join(US_STATE_ABBR_TO_NAME.keys()) + r")\b")
+
+
+def _location_matches_state(job_location: str, state_name: str, state_abbr: str) -> bool:
+    """
+    Match full state name (case-insensitive) OR 2-letter postal code safely
+    (uppercase word boundary or after a comma, so 'IN' / 'OR' never misfire on prose).
+    """
+    if state_name.lower() in job_location.lower():
+        return True
+    if re.search(rf"(?:,\s*|\b){re.escape(state_abbr)}\b", job_location):
+        return True
+    if re.search(rf",\s*{re.escape(state_abbr)}\b", job_location, re.IGNORECASE):
+        return True
+    return False
+
+
+def _passes_location_gate(job_location: str, parsed_loc: ParsedLocation, include_remote: bool) -> bool:
+    loc_l = job_location.lower()
+    is_remote_job = "remote" in loc_l
+
+    if parsed_loc.mode == "any":
+        return True
+    if parsed_loc.mode == "remote_only":
+        return is_remote_job
+    if include_remote and is_remote_job:
+        return True
+
+    if parsed_loc.mode == "state" and parsed_loc.state_name and parsed_loc.state_abbr:
+        return _location_matches_state(job_location, parsed_loc.state_name, parsed_loc.state_abbr)
+
+    if parsed_loc.mode == "city" and parsed_loc.city:
+        if parsed_loc.city.lower() not in loc_l:
+            return False
+        # Prevent "Springfield, MO" matching "Springfield, IL" when a state was also specified
+        if parsed_loc.state_name and parsed_loc.state_abbr:
+            if _location_matches_state(job_location, parsed_loc.state_name, parsed_loc.state_abbr):
+                return True
+            found_abbrs = set(_ANY_STATE_ABBR_RE.findall(job_location))
+            return not found_abbrs  # Allow if the job omitted a state code; reject if different state
+        return True
+
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Heuristic Extractors (Pay, Strict YOE, Internship, Education, Descriptors)
 # ---------------------------------------------------------------------------
 
 _ANNUAL_RANGE_RE = re.compile(
-    r"\$\s*(\d{2,3}(?:,\d{3})+|\d{2,3}\s*[kK])\s*(?:-|–|—|to)\s*\$?\s*(\d{2,3}(?:,\d{3})+|\d{2,3}\s*[kK])"
+    r"\$\s*(\d{2,3}(?:,\d{3})+|\d{2,3}\s*[kK])\s*(?:(?:-|–|—|to)\s*\$?\s*(\d{2,3}(?:,\d{3})+|\d{2,3}\s*[kK]))?"
     r"(?:\s*(?:/|per\s+)?(?:yr|year|annually|annum))?",
     re.IGNORECASE,
 )
@@ -96,15 +172,47 @@ _HOURLY_RANGE_RE = re.compile(
     r"\s*(?:/\s*hr|/\s*hour|per\s+hour|hourly)",
     re.IGNORECASE,
 )
-_YOE_RANGE_RE = re.compile(
-    r"\b(\d{1,2})\s*(?:\+|(?:-|–|to)\s*(\d{1,2}))\s*\+?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+\w+){0,3}\s+experience\b",
+
+_YOE_PATTERNS = [
+    re.compile(
+        r"\b(\d{1,2})\s*(?:\+|(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)"
+        r"(?:\s+of)?(?:\s+[a-zA-Z0-9#+.\/-]+){0,4}\s+(?:experience|background|working|developing|engineering|coding)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:minimum(?:\s+of)?|at\s+least|requires?|with)\s+(\d{1,2})\s*(?:\+|(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(\d{1,2})\s*\+\s*yoe\b", re.IGNORECASE),
+]
+_YOE_IGNORE_SENTENCE_RE = re.compile(
+    r"\b(?:founded|in\s+business|company\s+history|heritage|for\s+over\s+\d+\s+years|4[\s-]year\s+degree|four[\s-]year\s+degree)\b",
     re.IGNORECASE,
 )
-_YOE_SHORT_RE = re.compile(r"\b(\d{1,2})\s*\+\s*(?:yoe|years?|yrs?)\b", re.IGNORECASE)
+
+_INTERN_TITLE_RE = re.compile(r"\b(?:intern|internship|co[\s-]?op)\b", re.IGNORECASE)
+_INTERN_DESC_RE = re.compile(r"\b(?:intern|internship|co[\s-]?op|summer\s+202[6-9]\s+intern)\b", re.IGNORECASE)
+_SENIOR_LEVEL_TITLE_RE = re.compile(r"\b(?:ii|iii|iv|mid[\s-]?level|experienced|senior|sr\.?|staff|principal)\b", re.IGNORECASE)
+_COHORT_YEAR_RE = re.compile(r"\b(202[6-9]|2030)\b")
+
+_EDU_RE = re.compile(
+    r"\b(?:bachelor(?:'s)?|master(?:'s)?|b\.?s\.?|b\.?a\.?|m\.?s\.?|phd|degree|"
+    r"pursuing|undergraduate|current student|recent graduate|computer science|"
+    r"mathematics|applied math|statistics|data science|quantitative|engineering|stem)\b",
+    re.IGNORECASE,
+)
+_DESCRIPTOR_RE = re.compile(
+    r"\b(?:model(?:ing)?|pricing|backtest|risk|automat(?:e|ion)|pipeline|etl|"
+    r"optimiz(?:e|ation)|simulat(?:e|ion)|forecast|analytics|trading|execution|"
+    r"derivatives|actuarial|develop|design|build|research|deploy|analyze)\b",
+    re.IGNORECASE,
+)
 
 
 def _parse_money_token(token: str) -> float | None:
-    cleaned = token.replace(",", "").strip().lower()
+    cleaned = token.replace("$", "").replace(",", "").strip().lower()
+    if not cleaned:
+        return None
     if cleaned.endswith("k"):
         try:
             return float(cleaned[:-1]) * 1000.0
@@ -116,364 +224,431 @@ def _parse_money_token(token: str) -> float | None:
         return None
 
 
-def infer_salary_text(text: str) -> str | None:
-    """Fallback regex to extract hourly or annual compensation ranges from description text."""
-    if not text:
-        return None
+def parse_user_pay_floor(raw: str) -> tuple[float | None, bool]:
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return None, False
+    explicit_hourly = "hr" in cleaned or "hour" in cleaned
+    m = re.search(r"(\d+(?:,\d{3})*(?:\.\d+)?\s*k?)", cleaned)
+    if not m:
+        return None, False
+    val = _parse_money_token(m.group(1))
+    if val is None or val <= 0:
+        return None, False
+    return val, (explicit_hourly or val <= 250)
 
-    m_hr = _HOURLY_RANGE_RE.search(text)
+
+def infer_salary_info(job: RawJob, full_text: str) -> tuple[str | None, float | None, float | None, bool | None]:
+    if job.salary_min or job.salary_max:
+        text = job.salary_text
+        is_hr = job.salary_is_hourly
+        if not text:
+            text, is_hr = format_salary_bounds(job.salary_min, job.salary_max, "hour" if is_hr else "year")
+        return text, job.salary_min, job.salary_max, is_hr
+
+    search_space = f"{job.salary_text or ''}\n{full_text}"
+
+    m_hr = _HOURLY_RANGE_RE.search(search_space)
     if m_hr:
         low = _parse_money_token(m_hr.group(1))
         high = _parse_money_token(m_hr.group(2)) if m_hr.group(2) else None
         if low and 10 <= low <= 250:
-            return format_salary_bounds(low, high, interval="hour")
+            fmt, _ = format_salary_bounds(low, high, "hour")
+            return fmt, low, high, True
 
-    m_yr = _ANNUAL_RANGE_RE.search(text)
+    m_yr = _ANNUAL_RANGE_RE.search(search_space)
     if m_yr:
         low = _parse_money_token(m_yr.group(1))
-        high = _parse_money_token(m_yr.group(2))
-        if low and high and 25_000 <= low <= 800_000 and low <= high:
-            return format_salary_bounds(low, high, interval="year")
+        high = _parse_money_token(m_yr.group(2)) if m_yr.group(2) else None
+        if low and 25_000 <= low <= 800_000:
+            if high and high < low:
+                high = None
+            fmt, _ = format_salary_bounds(low, high, "year")
+            return fmt, low, high, False
 
-    return None
-
-
-def infer_yoe_label(title: str, description: str) -> str | None:
-    """Extract a concise experience pill like `0+ YOE` or `1-3 YOE` from posting prose."""
-    full = f"{title}\n{description}"
-    m = _YOE_RANGE_RE.search(full)
-    if m:
-        low = int(m.group(1))
-        high = int(m.group(2)) if m.group(2) else None
-        if low <= 15:
-            return f"{low}-{high} YOE" if high and high >= low else f"{low}+ YOE"
-
-    m2 = _YOE_SHORT_RE.search(full)
-    if m2 and int(m2.group(1)) <= 15:
-        return f"{int(m2.group(1))}+ YOE"
-
-    # Infer 0+ YOE for explicit new-grad / entry-level full-time roles (skip pure internships)
-    lower_t = title.lower()
-    if "intern" not in lower_t and "co-op" not in lower_t:
-        if re.search(r"\b(?:entry[\s-]level|new grad|recent graduate|0\s*years)\b", full, re.IGNORECASE):
-            return "0+ YOE"
-    return None
+    return job.salary_text, None, None, None
 
 
-def infer_work_mode(location: str, description: str) -> str | None:
-    """Detect Remote / Hybrid / Onsite when the ATS API does not provide a workplaceType."""
-    loc_l = location.lower()
-    if "hybrid" in loc_l:
-        return "Hybrid"
-    if "remote" in loc_l:
-        return "Remote"
-    if "onsite" in loc_l or "on-site" in loc_l:
-        return "Onsite"
+def infer_yoe_info(title: str, description: str) -> tuple[str | None, int | None]:
+    if _INTERN_TITLE_RE.search(title):
+        return "Intern / 0 YOE", 0
 
-    # Check the top portion of the description to avoid false hits in boilerplate footers
-    head = description[:1800].lower()
-    if re.search(r"\bhybrid\b", head):
-        return "Hybrid"
-    if re.search(r"\b(?:fully\s+remote|100%\s+remote|work\s+from\s+home)\b", head):
-        return "Remote"
-    if re.search(r"\b(?:on[\s-]site|in[\s-]office|in[\s-]person)\b", head):
-        return "Onsite"
-    return None
-
-
-def infer_commitment(title: str, description: str) -> str | None:
-    """Detect Full Time / Internship / Co-op / Part Time / Contract commitment badges."""
-    head = f"{title}\n{description[:1500]}".lower()
-    found: list[str] = []
-
-    if re.search(r"\bfull[\s-]time\b", head):
-        found.append("Full Time")
-    if re.search(r"\bintern(?:ship)?\b|\bco[\s-]op\b", head):
-        found.append("Internship")
-    if re.search(r"\bpart[\s-]time\b", head):
-        found.append("Part Time")
-    if re.search(r"\bcontract(?:or)?\b", head) and "contractual" not in head:
-        found.append("Contract")
-
-    if len(found) >= 3:
-        return "Multiple Commitments Available"
-    if found:
-        return ", ".join(found)
-    return None
-
-
-def make_company_initials(company: str) -> str:
-    """Generate 1-2 uppercase initials for the square fallback monogram."""
-    words = [w for w in re.split(r"[^A-Za-z0-9]+", company.strip()) if w]
-    if not words:
-        return "?"
-    if len(words) == 1:
-        return words[0][:2].upper()
-    return (words[0][0] + words[1][0]).upper()
-
-
-def _split_sentences(text: str) -> list[str]:
-    """Split cleaned text into readable sentences/bullet lines."""
-    raw_chunks = re.split(r"(?<=[.!?])\s+|\n+", text)
-    return [" ".join(c.split()) for c in raw_chunks if len(" ".join(c.split())) >= 24]
-
-
-def infer_company_description(company: str, description: str, max_len: int = 165) -> str | None:
-    """
-    Extract a short company overview sentence from the opening of the posting when
-    `config.json` does not supply an explicit description override.
-    """
-    if not description:
-        return None
-    sentences = _split_sentences(description[:1400])
-    comp_first = company.split()[0].lower() if company.strip() else ""
-
-    # Prefer sentences introducing the company by name or "We are..."
-    for s in sentences[:6]:
-        sl = s.lower()
-        if (comp_first and len(comp_first) >= 3 and comp_first in sl) or re.match(
-            r"^(?:we are|founded in|as a leading|our firm|our company)\b", sl
-        ):
-            # Strip redundant leading "Company Name is " / "Company Name: "
-            trimmed = re.sub(rf"^{re.escape(company)}\s*[:\-–]?\s*", "", s, flags=re.IGNORECASE).strip()
-            cleaned = trimmed or s
-            return cleaned if len(cleaned) <= max_len else cleaned[: max_len - 3].rstrip() + "..."
-
-    if sentences:
-        first = sentences[0]
-        return first if len(first) <= max_len else first[: max_len - 3].rstrip() + "..."
-    return None
-
-
-_QUAL_PATTERNS: list[tuple[re.Pattern[str], int]] = [
-    (re.compile(r"\b(?:bachelor|master|bs|ba|ms|degree|pursuing|current student|recent graduate)\b", re.I), 5),
-    (re.compile(r"\b(?:computer science|mathematics|statistics|data science|engineering|stem|quantitative)\b", re.I), 4),
-    (re.compile(r"\b(?:\d+\+?\s*(?:-\s*\d+\s*)?years?|experience|proficiency|familiarity)\b", re.I), 3),
-    (re.compile(r"\b(?:gpa|sponsorship|authorized to work|citizenship|travel|exam p|exam fm)\b", re.I), 4),
-    (re.compile(r"\b(?:python|c#|\.net|sql|machine learning|algorithms|probability)\b", re.I), 2),
-]
-
-
-def infer_qualifications_summary(description: str, max_len: int = 260) -> str:
-    """
-    Build a compact qualifications summary by selecting the top-scoring requirement
-    sentences (degree, YOE, core stack, GPA, work authorization, travel).
-    """
-    if not description:
-        return "No description provided by feed."
-
-    sentences = _split_sentences(description)
-    scored: list[tuple[int, int, str]] = []
-
-    for idx, sent in enumerate(sentences):
-        # Skip boilerplate EEO/diversity/benefits sentences
-        sl = sent.lower()
-        if any(skip in sl for skip in ("equal opportunity", "accommodations", "dental", "401(k)", "privacy policy")):
+    candidates: list[tuple[int, int | None]] = []
+    for sent in _split_sentences(f"{title}\n{description}"):
+        if _YOE_IGNORE_SENTENCE_RE.search(sent):
             continue
-        weight = sum(pts for pat, pts in _QUAL_PATTERNS if pat.search(sent))
-        if weight > 0:
-            scored.append((weight, idx, sent))
+        sent_matches: list[tuple[int, int | None]] = []
+        for pat in _YOE_PATTERNS:
+            for m in pat.finditer(sent):
+                low = int(m.group(1))
+                high = int(m.group(2)) if (m.lastindex and m.lastindex >= 2 and m.group(2)) else None
+                if low <= 15:
+                    sent_matches.append((low, high))
+        if sent_matches:
+            if " or " in sent.lower():
+                candidates.append(min(sent_matches, key=lambda pair: pair[0]))
+            else:
+                candidates.append(max(sent_matches, key=lambda pair: pair[0]))
 
-    if not scored:
-        fallback = " ".join(sentences[:2])
-        return fallback if len(fallback) <= max_len else fallback[: max_len - 3].rstrip() + "..."
+    if candidates:
+        strict_low, strict_high = max(candidates, key=lambda pair: pair[0])
+        label = f"{strict_low}-{strict_high} YOE" if (strict_high and strict_high >= strict_low) else f"{strict_low}+ YOE"
+        return label, strict_low
 
-    # Pick top 3 highest-signal sentences, then preserve their natural reading order
-    top = sorted(scored, key=lambda item: (-item[0], item[1]))[:3]
-    top_ordered = [s.rstrip(".;:") for _, _, s in sorted(top, key=lambda item: item[1])]
-    combined = "; ".join(top_ordered)
+    if re.search(r"\b(?:entry[\s-]level|new grad|recent graduate|campus)\b", f"{title}\n{description}", re.IGNORECASE):
+        return "0+ YOE", 0
+    return None, None
+
+
+def infer_education_summary(description: str, max_len: int = 185) -> str:
+    if not description:
+        return "Education requirements not listed"
+    best_sent, best_hits = "", 0
+    for sent in _split_sentences(description):
+        hits = len(_EDU_RE.findall(sent))
+        if hits > best_hits:
+            best_hits, best_sent = hits, sent
+    if not best_sent:
+        return "Degree / education level not explicitly mentioned"
+    return best_sent if len(best_sent) <= max_len else best_sent[: max_len - 3].rstrip() + "..."
+
+
+def infer_key_descriptors(
+    description: str,
+    work_mode: str | None,
+    commitment: str | None,
+    max_len: int = 215,
+) -> str:
+    tags = [t for t in (work_mode, commitment) if t]
+    prefix = f"[{' · '.join(tags)}] " if tags else ""
+
+    best_sent, best_hits = "", 0
+    for sent in _split_sentences(description):
+        sl = sent.lower()
+        if any(skip in sl for skip in ("equal opportunity", "401(k)", "dental", "bachelor", "master")):
+            continue
+        hits = len(_DESCRIPTOR_RE.findall(sent))
+        if hits > best_hits:
+            best_hits, best_sent = hits, sent
+
+    sents = _split_sentences(description)
+    body = best_sent or (sents[0] if sents else "No summary available.")
+    combined = f"{prefix}{body}".strip()
     return combined if len(combined) <= max_len else combined[: max_len - 3].rstrip() + "..."
 
 
-def extract_display_skills(full_text: str, config: dict[str, Any]) -> list[str]:
-    """Detect languages, frameworks, and tools defined in `config.json -> display_skills`."""
+def extract_display_skills(full_text: str, user_skills: list[str], config: dict[str, Any]) -> list[str]:
     found: list[str] = []
+    seen_lower: set[str] = set()
+
+    for skill in user_skills:
+        if _compile_skill_regex(skill).search(full_text) and skill.lower() not in seen_lower:
+            found.append(skill)
+            seen_lower.add(skill.lower())
+
     for item in config.get("display_skills", []):
-        pattern = item["pattern"]
-        # Case-sensitive match for single-letter `R`, case-insensitive for everything else
-        flags = 0 if item["label"] == "R" else re.IGNORECASE
-        if re.search(pattern, full_text, flags):
-            found.append(item["label"])
+        label = item["label"]
+        if label.lower() in seen_lower:
+            continue
+        flags = 0 if label == "R" else re.IGNORECASE
+        if re.search(item["pattern"], full_text, flags):
+            found.append(label)
+            seen_lower.add(label.lower())
     return found
 
 
-def matches_location(
-    job_location: str,
-    location_filter: str,
-    include_remote: bool,
-    defaults: list[str],
-) -> bool:
-    """Check whether a posting matches the requested city/state or Remote preference."""
-    loc = job_location.lower()
-    if include_remote and "remote" in loc:
-        return True
-    if not location_filter.strip():
-        return any(token in loc for token in defaults)
+# ---------------------------------------------------------------------------
+# Tiered Scorers
+# ---------------------------------------------------------------------------
 
-    primary_city = location_filter.split(",")[0].strip().lower()
-    return primary_city in loc or location_filter.strip().lower() in loc
+def _score_skills(
+    full_text: str,
+    compiled_skills: list[tuple[str, re.Pattern[str]]],
+    max_pts: int,
+) -> tuple[int, list[str], str]:
+    if not compiled_skills:
+        base = int(round(max_pts * 0.5))
+        return base, [], f"Skills ({base}/{max_pts}): no skills entered"
+
+    matched_names: list[str] = []
+    multi_hit = 0
+    for name, pat in compiled_skills:
+        hits = len(pat.findall(full_text))
+        if hits > 0:
+            matched_names.append(name)
+            if hits >= 2:
+                multi_hit += 1
+
+    if not matched_names:
+        return 0, [], f"Skills (0/{max_pts}): no requested skills matched"
+
+    gate_floor = max_pts * 0.33
+    coverage_share = (len(matched_names) / len(compiled_skills)) * (max_pts * 0.57)
+    depth_share = min(max_pts * 0.10, (multi_hit / len(compiled_skills)) * (max_pts * 0.10))
+    pts = min(max_pts, int(round(gate_floor + coverage_share + depth_share)))
+
+    return (
+        pts,
+        matched_names,
+        f"Skills ({pts}/{max_pts}): matched {', '.join(matched_names)} ({len(matched_names)}/{len(compiled_skills)})",
+    )
+
+
+def _score_internship_signal(title: str, description: str, commitment: str | None) -> tuple[int, str]:
+    if _INTERN_TITLE_RE.search(title):
+        return 25, "Internship Priority (25/25): 'intern' or 'co-op' is in the job title"
+    if commitment and "intern" in commitment.lower():
+        return 22, f"Internship Priority (22/25): job type listed as '{commitment}'"
+    if _INTERN_DESC_RE.search(description):
+        return 15, "Internship Priority (15/25): 'intern' or 'internship' mentioned in description"
+    return 0, "Internship Priority (0/25): 'intern' not found in title or description"
+
+
+def _score_pay(
+    sal_text: str | None,
+    sal_min: float | None,
+    sal_max: float | None,
+    is_hourly: bool | None,
+    user_floor: float | None,
+    user_floor_hourly: bool,
+    max_pts: int,
+) -> tuple[int, str]:
+    if not sal_text and sal_min is None and sal_max is None:
+        return 0, f"Pay (0/{max_pts}): pay not listed"
+
+    disclosed_bonus = round(max_pts * 0.28)
+    level_budget = max_pts - disclosed_bonus
+
+    if sal_min is None and sal_max is None:
+        pts = disclosed_bonus + 1
+        return pts, f"Pay ({pts}/{max_pts}): listed as {sal_text}"
+
+    mid = ((sal_min + sal_max) / 2.0) if (sal_min and sal_max) else (sal_max or sal_min or 0.0)
+    if is_hourly:
+        low_ref = user_floor if (user_floor and user_floor_hourly) else 18.0
+        high_ref = max(low_ref * 1.8, 55.0)
+    else:
+        low_ref = user_floor if (user_floor and not user_floor_hourly) else 55_000.0
+        high_ref = max(low_ref * 1.6, 140_000.0)
+
+    if mid <= low_ref:
+        level_pts = level_budget * 0.15
+    elif mid >= high_ref:
+        level_pts = float(level_budget)
+    else:
+        ratio = (mid - low_ref) / max(1.0, high_ref - low_ref)
+        level_pts = level_budget * (0.15 + 0.85 * ratio)
+
+    pts = min(max_pts, int(round(disclosed_bonus + level_pts)))
+    return pts, f"Pay ({pts}/{max_pts}): {sal_text}"
+
+
+def _score_timeframe(full_text: str, target_year: str, max_pts: int) -> tuple[int, str]:
+    years_found = sorted({int(y) for y in _COHORT_YEAR_RE.findall(full_text)})
+
+    if target_year == "any":
+        pts = round(max_pts * 0.6)
+        return pts, f"Start Timing ({pts}/{max_pts}): any start date selected"
+
+    if target_year == "immediate":
+        if not years_found:
+            return max_pts, f"Start Timing ({max_pts}/{max_pts}): current / rolling opening"
+        if 2026 in years_found or 2027 in years_found:
+            pts = round(max_pts * 0.7)
+            return pts, f"Start Timing ({pts}/{max_pts}): near-term ({', '.join(map(str, years_found))})"
+        pts = round(max_pts * 0.2)
+        return pts, f"Start Timing ({pts}/{max_pts}): future year ({', '.join(map(str, years_found))})"
+
+    target_int = int(target_year)
+    if target_int in years_found:
+        return max_pts, f"Start Timing ({max_pts}/{max_pts}): mentions {target_year}"
+    if not years_found:
+        pts = round(max_pts * 0.38)
+        return pts, f"Start Timing ({pts}/{max_pts}): rolling opening (no year specified)"
+
+    future_diffs = [y - target_int for y in years_found if y > target_int]
+    if future_diffs and min(future_diffs) == 1:
+        pts = round(max_pts * 0.22)
+        return pts, f"Start Timing ({pts}/{max_pts}): {target_int + 1} listing (ranked below {target_year})"
+    return 0, f"Start Timing (0/{max_pts}): mentions {', '.join(map(str, years_found))}"
+
+
+def _score_experience_standard(yoe_label: str | None, min_yoe: int | None, max_yoe_filter: int | None) -> tuple[int, str]:
+    if max_yoe_filter is None:
+        return 6, f"Experience (6/8): any experience level selected ({yoe_label or 'not listed'})"
+    if min_yoe is not None:
+        return 8, f"Experience (8/8): {yoe_label} fits your {max_yoe_filter}-year limit"
+    return 3, "Experience (3/8): years of experience not explicitly listed"
+
+
+def _score_role_archetype(
+    title: str,
+    description: str,
+    selected_archetypes: list[str],
+    config: dict[str, Any],
+    max_pts: int = 6,
+) -> tuple[int, str]:
+    archetypes_cfg = config.get("role_archetypes", {})
+    active_keys = [k for k in selected_archetypes if k in archetypes_cfg] or list(archetypes_cfg.keys())
+
+    title_l, desc_l = title.lower(), description.lower()
+    best_score = 0.0
+    matched_labels: list[str] = []
+
+    for key in active_keys:
+        cfg = archetypes_cfg[key]
+        desc_hits = sum(1 for term in cfg.get("responsibility_terms", []) if term in desc_l)
+        title_hit = any(term in title_l for term in cfg.get("title_terms", []))
+
+        desc_component = min(1.0, desc_hits / 5.0) * (max_pts * 0.80)
+        title_component = (max_pts * 0.20) if title_hit else 0.0
+        total = desc_component + title_component
+
+        if total >= 1.8:
+            matched_labels.append(cfg["label"])
+        if total > best_score:
+            best_score = total
+
+    pts = min(max_pts, int(round(best_score)))
+    if matched_labels:
+        return pts, f"Work Style ({pts}/{max_pts}): description fits {', '.join(matched_labels[:3])}"
+    return pts, f"Work Style ({pts}/{max_pts}): limited overlap with selected work styles"
 
 
 # ---------------------------------------------------------------------------
-# Main Filter & Scoring Pipeline
+# Main Pipeline
 # ---------------------------------------------------------------------------
 
 def filter_and_score_jobs(
     jobs: list[RawJob],
+    criteria: SearchCriteria,
     config: dict[str, Any],
     states: dict[str, JobStateRecord],
-    track_id: str = "all",
-    role_id: str = "all",
-    entry_point_id: str = "all_entry",
-    location_filter: str = "",
-    include_remote: bool = True,
-    min_score: int = 25,
-    status_filter: str = "all",
-    hide_expired: bool = False,
-) -> list[MatchedJob]:
-    """Filter, score, enrich, and merge SQLite tracking state for all candidate jobs."""
-    tracks = config["tracks"]
-    entry_cfg = config["entry_points"].get(entry_point_id, config["entry_points"]["all_entry"])
-    senior_patterns = [re.compile(p, re.IGNORECASE) for p in config.get("senior_title_patterns", [])]
-    entry_patterns = [re.compile(p, re.IGNORECASE) for p in entry_cfg.get("boost_patterns", [])]
+) -> tuple[list[MatchedJob], FilterStats]:
+    now = time.time()
+    max_age_sec = min(max(1, criteria.max_age_days), 365) * 86400
+    parsed_loc = criteria.parsed_location
 
-    active_roles: list[tuple[str, str, list[str]]] = []
-    for t_key, t_val in tracks.items():
-        if track_id != "all" and t_key != track_id:
-            continue
-        for r_key, r_val in t_val["roles"].items():
-            if role_id != "all" and r_key != role_id:
-                continue
-            active_roles.append((t_val["label"], r_val["label"], r_val["keywords"]))
+    compiled_skills = [(s, _compile_skill_regex(s)) for s in criteria.skills if s.strip()]
+    compiled_excludes = [_compile_skill_regex(t) for t in criteria.exclude_terms if t.strip()]
+    user_floor, user_floor_hourly = parse_user_pay_floor(criteria.pay_floor_raw)
 
-    matched_results: list[MatchedJob] = []
+    is_intern_mode = criteria.is_internship_search
+    max_yoe_cap = criteria.max_yoe
+
+    stats = FilterStats(considered=len(jobs))
+    ranked: list[MatchedJob] = []
 
     for job in jobs:
         state = states.get(job.job_id) or JobStateRecord(job_id=job.job_id)
 
-        # Apply user status & expiration filters early
-        if hide_expired and state.is_expired:
+        # Gate 1: User status & expiration toggles
+        if criteria.hide_expired and state.is_expired:
+            stats.dropped_status_or_expired += 1
             continue
-        if status_filter == "saved" and state.status != "saved":
+        if criteria.status_filter == "saved" and state.status != "saved":
+            stats.dropped_status_or_expired += 1
             continue
-        if status_filter == "applied" and state.status != "applied":
+        if criteria.status_filter == "applied" and state.status != "applied":
+            stats.dropped_status_or_expired += 1
             continue
-        if status_filter == "new" and state.status != "none":
-            continue
-
-        # Keep explicitly Saved/Applied jobs visible when filtering specifically by Saved/Applied
-        bypass_strict_filters = status_filter in {"saved", "applied"}
-
-        if not bypass_strict_filters and not matches_location(
-            job.location, location_filter, include_remote, config.get("location_keywords", [])
-        ):
+        if criteria.status_filter == "new" and state.status != "none":
+            stats.dropped_status_or_expired += 1
             continue
 
-        title_l = job.title.lower()
-        full_text = f"{job.title}\n{job.description}"
-        full_l = full_text.lower()
+        viewing_saved_history = criteria.status_filter in {"saved", "applied"}
 
-        if not bypass_strict_filters and entry_cfg.get("exclude_senior", False):
-            if any(pat.search(title_l) for pat in senior_patterns):
+        # Gate 2: Listing Age (undated jobs pass and show as `Date N/A`)
+        if not viewing_saved_history and job.posted_at is not None:
+            if (now - job.posted_at) > max_age_sec:
+                stats.dropped_age += 1
                 continue
 
-        score = 0
-        reasons: list[str] = []
-
-        # 1. Track & Job Title Keyword Matching
-        role_matched = False
-        for _, role_label, keywords in active_roles:
-            title_hits = [kw for kw in keywords if kw in title_l]
-            desc_hits = [kw for kw in keywords if kw in full_l and kw not in title_hits]
-
-            if title_hits or desc_hits:
-                role_matched = True
-                score += len(title_hits) * 24 + len(desc_hits) * 8
-                hit_summary = ", ".join(f'"{k}"' for k in (title_hits + desc_hits)[:4])
-                reasons.append(f"Role fit ({role_label}): matched {hit_summary}")
-
-        if not bypass_strict_filters and (track_id != "all" or role_id != "all") and not role_matched:
+        # Gate 3: City or Entire-State Location Gate
+        if not viewing_saved_history and not _passes_location_gate(job.location, parsed_loc, criteria.include_remote):
+            stats.dropped_location += 1
             continue
 
-        # 2. Entry Point Signals
-        entry_hits: list[str] = []
-        for pat in entry_patterns:
-            m = pat.search(full_text)
-            if m:
-                entry_hits.append(m.group(0))
-
-        if not bypass_strict_filters and entry_cfg.get("require_match", False) and not entry_hits:
+        # Gate 4: Excluded Title Words
+        if not viewing_saved_history and any(pat.search(job.title) for pat in compiled_excludes):
+            stats.dropped_excluded_title += 1
             continue
 
-        if entry_hits:
-            score += 14
-            unique_hits = list(dict.fromkeys(h.lower() for h in entry_hits))[:4]
-            reasons.append(f"Entry point ({entry_cfg['label']}): detected {', '.join(unique_hits)}")
+        full_text = f"{job.title}\n{job.description}"
 
-        # 3. Core Technical & Math Stack
-        matched_core: list[str] = []
-        for skill in config.get("core_skills", []):
-            if re.search(skill["pattern"], full_text, re.IGNORECASE):
-                score += int(skill["weight"])
-                matched_core.append(skill["label"])
-
-        if matched_core:
-            reasons.append(f"Technical & math stack: {', '.join(matched_core)}")
-
-        final_score = min(100, score)
-        if not bypass_strict_filters and (final_score < min_score or not reasons):
+        # Gate 5: Strict Skills Gate (at least 1 requested skill required)
+        skill_budget = 45 if is_intern_mode else 55
+        s_pts, matched_skills, s_reason = _score_skills(full_text, compiled_skills, skill_budget)
+        if not viewing_saved_history and compiled_skills and not matched_skills:
+            stats.dropped_no_skills += 1
             continue
 
-        if not reasons:
-            reasons.append(f"Displayed because status is '{state.status.title()}'")
+        # Gate 6: Strict Experience / YOE Gate
+        yoe_label, min_yoe = infer_yoe_info(job.title, job.description)
+        if not viewing_saved_history and max_yoe_cap is not None:
+            if min_yoe is not None and min_yoe > max_yoe_cap:
+                stats.dropped_yoe += 1
+                continue
+            if max_yoe_cap == 0 and _SENIOR_LEVEL_TITLE_RE.search(job.title) and not _INTERN_TITLE_RE.search(job.title):
+                stats.dropped_yoe += 1
+                continue
 
-        # 4. Card Metadata Inference (API structured fields take precedence over regex fallbacks)
-        salary_text = job.salary_text or infer_salary_text(full_text)
-        work_mode = job.work_mode or infer_work_mode(job.location, job.description)
-        commitment = job.commitment or infer_commitment(job.title, job.description)
-        yoe_label = infer_yoe_label(job.title, job.description)
-        company_desc = job.company_description or infer_company_description(job.company, job.description)
-        qualifications = infer_qualifications_summary(job.description)
-        display_skills = extract_display_skills(full_text, config)
+        sal_text, sal_min, sal_max, sal_is_hourly = infer_salary_info(job, full_text)
+
+        if is_intern_mode:
+            i_pts, i_reason = _score_internship_signal(job.title, job.description, job.commitment)
+            p_pts, p_reason = _score_pay(sal_text, sal_min, sal_max, sal_is_hourly, user_floor, user_floor_hourly, 14)
+            t_pts, t_reason = _score_timeframe(full_text, criteria.target_year, 10)
+            r_pts, r_reason = _score_role_archetype(job.title, job.description, criteria.archetypes, config, 6)
+            total_score = min(100, s_pts + i_pts + p_pts + t_pts + r_pts)
+            reasons = [s_reason, i_reason, p_reason, t_reason, r_reason]
+        else:
+            p_pts, p_reason = _score_pay(sal_text, sal_min, sal_max, sal_is_hourly, user_floor, user_floor_hourly, 18)
+            t_pts, t_reason = _score_timeframe(full_text, criteria.target_year, 13)
+            e_pts, e_reason = _score_experience_standard(yoe_label, min_yoe, max_yoe_cap)
+            r_pts, r_reason = _score_role_archetype(job.title, job.description, criteria.archetypes, config, 6)
+            total_score = min(100, s_pts + p_pts + t_pts + e_pts + r_pts)
+            reasons = [s_reason, p_reason, t_reason, e_reason, r_reason]
+
+        if not viewing_saved_history and total_score < criteria.min_score:
+            stats.dropped_min_score += 1
+            continue
 
         posted_rel = format_relative_age(job.posted_at, with_ago=True)
-        posted_age_text = f"Posted {posted_rel}" if posted_rel else "Posted date N/A"
+        posted_age_text = f"Posted {posted_rel}" if posted_rel else "Date N/A"
+        if job.posted_at is None:
+            reasons.append("Posted Date: Date N/A (included because undated listings are allowed)")
 
         status_age_text = None
         if state.status in {"saved", "applied"} and state.status_updated_at:
             dur = format_relative_age(state.status_updated_at, with_ago=False)
             status_age_text = f"In {state.status.title()} {dur}"
 
-        matched_results.append(
+        ranked.append(
             MatchedJob(
                 job_id=job.job_id,
                 url=job.url,
                 apply_url=job.apply_url or job.url,
                 title=job.title,
                 company=job.company,
-                company_initials=make_company_initials(job.company),
                 location=job.location or "Location not listed",
                 source=job.source,
-                score=final_score,
+                score=total_score,
                 reasons=reasons,
-                description=job.description or "No full description available from this source.",
-                posted_at=job.posted_at,
+                description=job.description or "No full description returned by feed.",
                 posted_age_text=posted_age_text,
-                salary_text=salary_text,
-                work_mode=work_mode,
-                commitment=commitment,
-                company_description=company_desc,
-                logo_url=job.logo_url,
+                salary_text=sal_text,
                 yoe_label=yoe_label,
-                qualifications_summary=qualifications,
-                skills=display_skills,
+                education_summary=infer_education_summary(job.description),
+                key_descriptors=infer_key_descriptors(job.description, job.work_mode, job.commitment),
+                skills=extract_display_skills(full_text, criteria.skills, config),
                 is_expired=state.is_expired,
                 status=state.status,
-                status_updated_at=state.status_updated_at,
                 status_age_text=status_age_text,
                 journal_note=state.journal_note,
             )
         )
 
-    # Sort live jobs ahead of expired jobs, then highest score first
-    return sorted(matched_results, key=lambda j: (j.is_expired, -j.score))
+    ranked.sort(key=lambda j: (j.is_expired, -j.score))
+    stats.shown = len(ranked)
+    return ranked, stats

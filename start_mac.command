@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
+git update-index --chmod=+x start_mac.command
 set -euo pipefail
 
 # Always run from the folder containing this script (even when launched via Finder)
 cd "$(dirname "$0")"
 
-echo "========================================"
-echo "  Starting Math + CS Job Radar..."
-echo "========================================"
+echo "==============================================="
+echo "  Starting Local Host Server For Job Radar..."
+echo "==============================================="
 
 # Ensure common user/Homebrew binary directories are on PATH
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"

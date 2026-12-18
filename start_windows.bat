@@ -2,9 +2,9 @@
 setlocal
 cd /d "%~dp0"
 
-echo ========================================
-echo   Starting Math + CS Job Radar...
-echo ========================================
+echo ===============================================
+echo   Starting Local Host Server for Job Radar...
+echo ===============================================
 
 :: Include uv's default Windows install directory in this session's PATH
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%PATH%"

@@ -1,132 +1,146 @@
 {
-  "default_location": "Chicago, IL",
-  "location_keywords": ["chicago", ", il", "illinois", "remote"],
-  "min_default_score": 25,
-  "tracks": {
-    "quant_trading_risk": {
-      "label": "1. Quantitative, Trading & Risk",
-      "roles": {
-        "quant_analyst": {
-          "label": "Quantitative Analyst / Junior Quant Researcher",
-          "keywords": ["quantitative analyst", "quant researcher", "quantitative researcher", "statistical modeling", "backtesting", "alpha", "systematic"]
+  "defaults": {
+    "location": "Chicago, IL",
+    "max_age_days": 30,
+    "max_age_cap_days": 365,
+    "target_year": "2027",
+    "experience_level": "2",
+    "min_score": 30,
+    "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead, PhD"
+  },
+  "preset_umbrellas": {
+    "comp_sci": {
+      "label": "Comp Sci",
+      "presets": {
+        "cs": {
+          "label": "CS Path",
+          "search_seed": "software engineer",
+          "skills": "Python, C#, .NET, C++, Java, SQL, Algorithms, Git, Linux, Docker",
+          "archetypes": ["developer", "operations"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead, PhD"
         },
-        "quant_risk": {
-          "label": "Quantitative Risk Analyst / Risk Developer",
-          "keywords": ["quantitative risk", "risk analyst", "risk developer", "market risk", "credit risk", "risk engine", "var", "stress testing"]
+        "cis": {
+          "label": "CIS Path",
+          "search_seed": "systems analyst developer",
+          "skills": "C#, .NET, SQL, Python, SQL Server, Azure, AWS, Automation, Systems Analysis, Excel",
+          "archetypes": ["developer", "analyst", "operations"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead"
         },
-        "trading_ops": {
-          "label": "Trading Operations / Trade Support Analyst",
-          "keywords": ["trading operations", "trade support", "execution systems", "desk developer", "desk support", "trading analyst", "market making"]
-        },
-        "financial_engineer": {
-          "label": "Financial Engineer / Derivatives Pricing Analyst",
-          "keywords": ["financial engineer", "derivatives", "options pricing", "pricing analyst", "pricing calculator", "volatility", "fixed income"]
+        "data_science": {
+          "label": "Data Science Path",
+          "search_seed": "data scientist",
+          "skills": "Python, SQL, Machine Learning, Statistics, Pandas, NumPy, PyTorch, scikit-learn, Experimentation",
+          "archetypes": ["researcher", "analyst", "developer"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead, PhD"
         }
       }
     },
-    "data_ml_optimization": {
-      "label": "2. Data, Machine Learning & Optimization",
-      "roles": {
-        "data_scientist": {
-          "label": "Data Scientist (Entry-Level / Associate)",
-          "keywords": ["data scientist", "predictive modeling", "experimentation", "statistical inference", "machine learning"]
+    "mathematics": {
+      "label": "Mathematics",
+      "presets": {
+        "cs_math": {
+          "label": "CS + Math Path",
+          "search_seed": "quantitative developer",
+          "skills": "Python, C#, .NET, SQL, Probability, Statistics, Linear Algebra, Algorithms, Simulation, Mathematical Modeling",
+          "archetypes": ["researcher", "developer", "analyst"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead, PhD"
         },
-        "ml_engineer": {
-          "label": "Machine Learning / Applied AI Engineer",
-          "keywords": ["machine learning engineer", "ml engineer", "applied ai", "ai engineer", "model deployment", "pytorch", "scikit-learn"]
+        "mathematics": {
+          "label": "Mathematics Path",
+          "search_seed": "quantitative analyst modeling",
+          "skills": "Python, R, MATLAB, Statistics, Probability, Stochastic, Optimization, Numerical Methods, Linear Algebra, Actuarial",
+          "archetypes": ["researcher", "analyst"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead"
         },
-        "data_engineer": {
-          "label": "Data Engineer / Analytics Engineer",
-          "keywords": ["data engineer", "analytics engineer", "etl", "data pipeline", "warehousing", "dbt", "spark"]
+        "operations": {
+          "label": "Operations Path",
+          "search_seed": "operations research optimization",
+          "skills": "Python, SQL, Optimization, Operations Research, Linear Programming, Gurobi, Supply Chain, Simulation, Excel, Statistics",
+          "archetypes": ["researcher", "operations", "analyst"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead"
         },
-        "operations_research": {
-          "label": "Operations Research / Optimization Scientist",
-          "keywords": ["operations research", "optimization", "linear programming", "simplex", "supply chain", "routing", "scheduling", "milp"]
-        },
-        "decision_scientist": {
-          "label": "Decision Scientist / Quant Marketing Analyst",
-          "keywords": ["decision scientist", "quantitative marketing", "a/b testing", "forecasting", "econometrics", "causal inference"]
+        "analyst": {
+          "label": "Analyst Path",
+          "search_seed": "data analyst quantitative",
+          "skills": "SQL, Python, Excel, Statistics, Forecasting, Risk Modeling, A/B Testing, Pandas, Tableau, Power BI",
+          "archetypes": ["analyst", "consultant"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead"
         }
       }
     },
-    "actuarial_insurance_consulting": {
-      "label": "3. Actuarial, Insurance & Consulting",
-      "roles": {
-        "actuarial_analyst": {
-          "label": "Actuarial Analyst",
-          "keywords": ["actuarial", "exam p", "exam fm", "soa", "cas", "reserving", "insurance pricing", "underwriting"]
+    "fintech": {
+      "label": "Financial Technology",
+      "presets": {
+        "fintech": {
+          "label": "FinTech Path",
+          "search_seed": "trading technology developer",
+          "skills": "Python, C#, .NET, SQL, C++, Trading Systems, Risk Engine, Derivatives, API, Linux, Cloud",
+          "archetypes": ["developer", "operations", "researcher"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead, PhD"
         },
-        "analytics_consultant": {
-          "label": "Technology / Analytics Consultant",
-          "keywords": ["analytics consultant", "technology consultant", "quantitative consultant", "modeling consultant", "advisory analyst"]
+        "finance": {
+          "label": "Finance Path",
+          "search_seed": "quantitative risk analyst",
+          "skills": "Python, SQL, Excel, VBA, Derivatives, Risk Modeling, Financial Modeling, Pricing, Statistics, Actuarial",
+          "archetypes": ["analyst", "researcher"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Lead"
         },
-        "cat_risk": {
-          "label": "Catastrophe Risk Modeler",
-          "keywords": ["catastrophe", "cat risk", "cat modeler", "natural disaster", "reinsurance", "air touchstone", "rms"]
-        }
-      }
-    },
-    "engineering_simulation_tech": {
-      "label": "4. Engineering, Simulation & Specialized Tech",
-      "roles": {
-        "simulation_engineer": {
-          "label": "Systems / Simulation Engineer",
-          "keywords": ["simulation engineer", "systems engineer", "mathematical modeling", "physics modeling", "monte carlo", "numerical methods"]
-        },
-        "controls_automation": {
-          "label": "Automation / Controls Engineer",
-          "keywords": ["automation engineer", "controls engineer", "test systems", "labview", "plc", "industrial automation", "embedded"]
-        },
-        "solutions_engineer": {
-          "label": "Solutions / Forward Deployed / Sales Engineer",
-          "keywords": ["solutions engineer", "forward deployed", "sales engineer", "technical solutions", "custom integrations"]
-        },
-        "appsec_crypto": {
-          "label": "Application Security / Cryptography Analyst",
-          "keywords": ["application security", "appsec", "cryptography", "protocol analysis", "vulnerability", "security tooling"]
+        "consulting": {
+          "label": "Consulting Path",
+          "search_seed": "technology analytics consultant",
+          "skills": "Python, SQL, Excel, Cloud, Data Modeling, Risk Modeling, Optimization, Analytics, Power BI, C#",
+          "archetypes": ["consultant", "analyst", "developer"],
+          "exclude_terms": "Senior, Sr., Staff, Principal, Director, VP, Manager, Partner"
         }
       }
     }
   },
-  "entry_points": {
-    "all_entry": {
-      "label": "All Early-Career (Exclude Senior)",
-      "boost_patterns": ["\\b2027\\b", "\\bnew grad\\b", "\\bentry[\\s-]level\\b", "\\bjunior\\b", "\\bassociate\\b", "\\banalyst\\b", "\\bcampus\\b", "\\b0[\\s-]*2 years\\b"],
-      "require_match": false,
-      "exclude_senior": true
+  "role_archetypes": {
+    "analyst": {
+      "label": "Analyst",
+      "title_terms": ["analyst", "analytics", "actuarial", "risk", "pricing", "decision"],
+      "responsibility_terms": [
+        "analyze", "analysis", "forecast", "forecasting", "pricing", "risk assessment",
+        "risk modeling", "a/b test", "experimentation", "metrics", "reporting",
+        "evaluate", "market risk", "credit risk", "reserving", "statistical"
+      ]
     },
-    "new_grad_2027": {
-      "label": "2027 New Grad / Campus",
-      "boost_patterns": ["\\b2027\\b", "\\bnew grad\\b", "\\bcampus\\b", "\\bgraduate\\b", "\\bentry[\\s-]level\\b"],
-      "require_match": true,
-      "exclude_senior": true
+    "developer": {
+      "label": "Developer / Engineer",
+      "title_terms": ["developer", "engineer", "software", "systems", "automation", "controls"],
+      "responsibility_terms": [
+        "build", "develop", "architect", "production", "deploy", "deployment",
+        "pipeline", "etl", "api", "automate", "automation", "testing",
+        "codebase", "engine", "integration", "maintain", "scalable", "tooling"
+      ]
     },
-    "internship": {
-      "label": "Internship / Co-op",
-      "boost_patterns": ["\\bintern\\b", "\\binternship\\b", "\\bco-op\\b", "\\bsummer 2027\\b"],
-      "require_match": true,
-      "exclude_senior": true
+    "researcher": {
+      "label": "Researcher / Modeler",
+      "title_terms": ["researcher", "scientist", "quant", "quantitative", "modeler", "optimization"],
+      "responsibility_terms": [
+        "backtest", "backtesting", "simulation", "simulate", "optimization", "optimize",
+        "stochastic", "monte carlo", "linear programming", "algorithms", "predictive",
+        "machine learning", "mathematical modeling", "hypothesis", "numerical", "alpha"
+      ]
     },
-    "junior_associate": {
-      "label": "Junior / Associate / Analyst",
-      "boost_patterns": ["\\bjunior\\b", "\\bassociate\\b", "\\banalyst\\b", "\\bentry[\\s-]level\\b", "\\b1[\\s-]*3 years\\b"],
-      "require_match": true,
-      "exclude_senior": true
+    "operations": {
+      "label": "Operations / Support",
+      "title_terms": ["operations", "trade support", "desk", "solutions", "forward deployed"],
+      "responsibility_terms": [
+        "monitor", "monitoring", "execution", "trade support", "troubleshoot",
+        "workflow", "workflows", "incident", "desk", "trading systems",
+        "client", "demo", "custom scripts", "reconciliation", "reliability"
+      ]
     },
-    "any_level": {
-      "label": "Any Experience Level",
-      "boost_patterns": [],
-      "require_match": false,
-      "exclude_senior": false
+    "consultant": {
+      "label": "Consultant / Advisory",
+      "title_terms": ["consultant", "advisory", "solutions", "associate"],
+      "responsibility_terms": [
+        "client", "stakeholder", "advisory", "recommend", "recommendations",
+        "deliverable", "engagement", "strategy", "business problem", "present"
+      ]
     }
   },
-  "core_skills": [
-    {"label": "Python", "pattern": "\\bpython\\b", "weight": 14},
-    {"label": "C# / .NET", "pattern": "(?<!\\w)c#(?!\\w)|\\b\\.net\\b|\\bdotnet\\b", "weight": 14},
-    {"label": "SQL", "pattern": "\\bsql\\b", "weight": 7},
-    {"label": "Math / Stats / Probability", "pattern": "\\bmathematics\\b|\\bapplied math\\b|\\bprobability\\b|\\bstatistics\\b|\\blinear algebra\\b|\\bstochastic\\b|\\bmonte carlo\\b", "weight": 10},
-    {"label": "Data / Numeric Stack", "pattern": "\\bnumpy\\b|\\bpandas\\b|\\bscipy\\b|\\br\\b|\\bmatlab\\b", "weight": 6}
-  ],
   "display_skills": [
     {"label": "Python", "pattern": "\\bpython\\b"},
     {"label": "C#", "pattern": "(?<!\\w)c#(?!\\w)"},
@@ -135,7 +149,6 @@
     {"label": "C++", "pattern": "(?<!\\w)c\\+\\+(?!\\w)"},
     {"label": "Java", "pattern": "\\bjava\\b"},
     {"label": "SQL", "pattern": "\\bsql\\b"},
-    {"label": "T-SQL", "pattern": "\\bt-sql\\b"},
     {"label": "SQL Server", "pattern": "\\bsql server\\b"},
     {"label": "PostgreSQL", "pattern": "\\bpostgres(?:ql)?\\b"},
     {"label": "NumPy", "pattern": "\\bnumpy\\b"},
@@ -146,63 +159,27 @@
     {"label": "scikit-learn", "pattern": "\\bscikit-learn\\b|\\bsklearn\\b"},
     {"label": "R", "pattern": "(?<!\\w)R(?!\\w)"},
     {"label": "MATLAB", "pattern": "\\bmatlab\\b"},
-    {"label": "Microsoft Excel", "pattern": "\\bexcel\\b"},
+    {"label": "Excel", "pattern": "\\bexcel\\b"},
     {"label": "VBA", "pattern": "\\bvba\\b"},
+    {"label": "Tableau", "pattern": "\\btableau\\b"},
+    {"label": "Power BI", "pattern": "\\bpower\\s*bi\\b"},
     {"label": "Spark", "pattern": "\\b(?:py)?spark\\b"},
     {"label": "dbt", "pattern": "\\bdbt\\b"},
     {"label": "Gurobi", "pattern": "\\bgurobi\\b"},
-    {"label": "Linux", "pattern": "\\blinux\\b"},
-    {"label": "Git", "pattern": "\\bgit\\b"},
+    {"label": "Statistics", "pattern": "\\bstatistics\\b|\\bstatistical\\b"},
+    {"label": "Probability", "pattern": "\\bprobability\\b|\\bstochastic\\b"},
+    {"label": "Linear Algebra", "pattern": "\\blinear algebra\\b"},
+    {"label": "Optimization", "pattern": "\\boptimization\\b|\\blinear programming\\b"},
+    {"label": "Machine Learning", "pattern": "\\bmachine learning\\b"},
+    {"label": "Derivatives", "pattern": "\\bderivatives\\b|\\boptions pricing\\b"},
+    {"label": "Risk Modeling", "pattern": "\\brisk\\b"},
+    {"label": "Actuarial", "pattern": "\\bactuarial\\b|\\bexam p\\b|\\bexam fm\\b"},
+    {"label": "Simulation", "pattern": "\\bsimulation\\b|\\bmonte carlo\\b"},
+    {"label": "Automation", "pattern": "\\bautomation\\b|\\bcontrols\\b"},
     {"label": "Docker", "pattern": "\\bdocker\\b"},
-    {"label": "Kubernetes", "pattern": "\\bkubernetes\\b|\\bk8s\\b"},
     {"label": "AWS", "pattern": "\\baws\\b"},
     {"label": "Azure", "pattern": "\\bazure\\b"},
-    {"label": "JavaScript", "pattern": "\\bjavascript\\b"},
-    {"label": "TypeScript", "pattern": "\\btypescript\\b"},
-    {"label": "React", "pattern": "\\breact\\b"},
-    {"label": "Visual Studio", "pattern": "\\bvisual studio\\b"}
-  ],
-  "senior_title_patterns": [
-    "\\bsenior\\b", "\\bsr\\.?\\b", "\\bstaff\\b", "\\bprincipal\\b",
-    "\\bdirector\\b", "\\bvp\\b", "\\bhead of\\b", "\\bmanager\\b", "\\blead\\b", "\\bphd\\b"
-  ],
-  "ats_companies": [
-    {
-      "name": "Chicago Trading Company (CTC)",
-      "provider": "greenhouse",
-      "slug": "chicagotrading",
-      "description": "Chicago-based proprietary derivatives market-making and trading firm.",
-      "logo_url": ""
-    },
-    {
-      "name": "Chicago Trading Company (Campus)",
-      "provider": "greenhouse",
-      "slug": "chicagotradingcampus",
-      "description": "Campus & early-career recruiting board for Chicago Trading Company.",
-      "logo_url": ""
-    },
-    {
-      "name": "Eclipse Trading",
-      "provider": "greenhouse",
-      "slug": "eclipsetrading",
-      "description": "Proprietary equity derivatives trading and market-making firm.",
-      "logo_url": ""
-    },
-    {
-      "name": "Belvedere Trading",
-      "provider": "lever",
-      "slug": "belvederetrading",
-      "description": "Chicago proprietary trading firm specializing in equity index and commodity derivatives.",
-      "logo_url": ""
-    }
-  ],
-  "adzuna_queries": [
-    "Quantitative Python",
-    "Quantitative C#",
-    "Risk Analyst Python",
-    "Operations Research Optimization",
-    "Trading Operations Python",
-    "Actuarial Analyst Python",
-    "Simulation Controls Engineer"
+    {"label": "Linux", "pattern": "\\blinux\\b"},
+    {"label": "Git", "pattern": "\\bgit\\b"}
   ]
 }
