@@ -12,5 +12,10 @@ Double Click 'start_windows.bat'
 For Mac:
 Double Click 'start_mac.command'
 
-Note: You may be blocked from running that .command file as this app is downloaded from the internet; right-click and press open to prevent the pop-up (alternatively, you can go into the privacy & security tab in settings to trust this app)
+Note: You may be blocked from running that .command file as this app is downloaded from the internet; go into the privacy & security tab in settings to trust this app after trying to open it.
 
+If it says the app doesn't have permissions, run the following command in your terminal
+
+chmod +x start_mac.command && xattr -d com.apple.quarantine start_mac.command
+
+*Replace start_mac.command with the exact file path if neccessary*

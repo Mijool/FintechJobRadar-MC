@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-git update-index --chmod=+x start_mac.command
 set -euo pipefail
 
 # Always run from the folder containing this script (even when launched via Finder)
